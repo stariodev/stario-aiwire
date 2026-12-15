@@ -1,0 +1,83 @@
+[project]
+name = "stario-aiwire"
+version = "0.3.0"
+description = "The AI vendors' REST APIs (Anthropic, OpenAI, Gemini, OpenAI-compatible hosts, Azure, Bedrock, Vertex, Databricks) on Stario's HTTP/2 client: small, fast, async."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [
+    { name = "Adam Bobowski", email = "adam.bobowski@wratilabs.com" }
+]
+keywords = ["ai", "llm", "anthropic", "openai", "gemini", "claude", "bedrock", "vertex", "databricks", "mcp", "http2", "stario", "async"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Framework :: AsyncIO",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Software Development :: Libraries",
+    "Typing :: Typed",
+]
+dependencies = [
+    "stario>=5.10.0",
+]
+
+[project.urls]
+Homepage = "https://stario.dev"
+Repository = "https://github.com/stariodev/stario-aiwire"
+Changelog = "https://github.com/stariodev/stario-aiwire/blob/main/CHANGELOG.md"
+
+[build-system]
+requires = ["setuptools>=74.1"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+include-package-data = false
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+stario_aiwire = ["py.typed"]
+
+[dependency-groups]
+dev = [
+    "pyrefly>=1.4",
+    "pytest>=8.4.1",
+    "pytest-asyncio>=1.3.0",
+    "ruff>=0.12.8",
+]
+
+[tool.uv]
+default-groups = ["dev"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.pyrefly]
+python-version = "3.12"
+project-includes = ["src", "tests"]
+project-excludes = ["**/.venv", "**/__pycache__", "benchmarks", "conformance"]
+search-path = ["src", "."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+exclude = ["benchmarks", "conformance", ".venv", "__pycache__"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W", "I", "UP", "B", "SIM", "RUF", "PT"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["stario_aiwire", "tests"]
+
+[tool.ruff.lint.per-file-ignores]
+"src/stario_aiwire/__init__.py" = ["F401"]
