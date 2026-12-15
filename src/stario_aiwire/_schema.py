@@ -21,6 +21,7 @@ import dataclasses
 import datetime
 import enum
 import functools
+import reprlib
 import types
 import typing
 from collections.abc import Callable
@@ -268,8 +269,13 @@ def _loader(tp: Any) -> Loader:
     return _compile(tp, ())
 
 
+# Shows a bad value in an error: a few levels and items, so a hostile answer
+# nested thousands deep cannot overflow the stack while the error is built.
+_SHORT = reprlib.Repr(maxlevel=3, maxlist=4, maxdict=4, maxstring=40, maxother=40)
+
+
 def _fail(path: str, expected: str, value: Any) -> OutputError:
-    shown = repr(value)
+    shown = _SHORT.repr(value)
     if len(shown) > 60:
         shown = shown[:57] + "..."
     return OutputError(f"{path or 'output'}: expected {expected}, got {shown}")

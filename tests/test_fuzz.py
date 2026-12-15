@@ -1746,13 +1746,29 @@ async def test_extract_raises_when_the_model_stops_for_tools(canned: Canned) -> 
     assert info.value.reply.stop == "tool_calls"
 
 
-async def test_an_answer_nested_too_deep_is_an_output_error(canned: Canned) -> None:
-    """Was: RecursionError from parsing the answer's text as JSON."""
-    text = "[" * 100_000 + "]" * 100_000
+@pytest.mark.parametrize("depth", [1_000, 10_000, 100_000])
+async def test_an_answer_nested_too_deep_is_an_output_error(canned: Canned, depth: int) -> None:
+    """Was: RecursionError from parsing the answer's text as JSON, and (where the
+    parser's stack is deep enough, as on CPython 3.14.2) from building the
+    error's repr of the parsed value."""
+    text = "[" * depth + "]" * depth
     canned.add({"content": [{"type": "text", "text": text}], "stop_reason": "end_turn"})
     async with _anthropic(canned) as p:
-        with pytest.raises(ai.OutputError, match="not JSON"):
+        with pytest.raises(ai.OutputError) as info:
             await p.model("c").extract(City, "a city")
+    assert len(str(info.value)) < 400
+
+
+def test_a_deep_value_in_a_load_error_is_shown_short() -> None:
+    """The error shows a few levels of a bad value, never the whole of it."""
+    from stario_aiwire._schema import loader_of
+
+    deep: list = []
+    for _ in range(50_000):
+        deep = [deep]
+    with pytest.raises(ai.OutputError, match=r"expected an object for City, got \[\[\[") as info:
+        loader_of(City)(deep)
+    assert len(str(info.value)) < 120
 
 
 async def test_base64_that_does_not_decode_is_a_aiwire_error(canned: Canned) -> None:

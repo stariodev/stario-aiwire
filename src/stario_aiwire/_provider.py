@@ -920,6 +920,8 @@ def _apply_output(reply: Reply, output: Any) -> None:
         raise
     except (TypeError, ValueError) as exc:
         raise OutputError(str(exc), reply) from exc
+    except RecursionError:  # a parser with a deep stack let a hostile answer through
+        raise OutputError("the answer is nested too deep to read", reply) from None
 
 
 # -- streams ---------------------------------------------------------------------------
