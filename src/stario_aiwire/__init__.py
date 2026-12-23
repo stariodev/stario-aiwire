@@ -18,7 +18,7 @@ from __future__ import annotations
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 if TYPE_CHECKING:
     from stario_aiwire._batches import Batch, BatchCounts, Batches, BatchResult
@@ -90,6 +90,7 @@ if TYPE_CHECKING:
         Usage,
         VendorEvent,
     )
+    from stario_aiwire._schema import schema_of
     from stario_aiwire._store import dumps, loads, pending_calls
     from stario_aiwire._tools import Tool, call_tools, tool
 
@@ -163,6 +164,7 @@ _NAMES = {
         "Usage",
         "VendorEvent",
     ),
+    "stario_aiwire._schema": ("schema_of",),
     "stario_aiwire._tools": ("Tool", "call_tools", "tool"),
     "stario_aiwire._store": ("dumps", "loads", "pending_calls"),
 }

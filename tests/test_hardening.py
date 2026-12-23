@@ -296,7 +296,7 @@ def test_sync_model_generates_streams_and_extracts() -> None:
     assert s.reply.stop == "end"
     assert model.extract(City, "z") == City("Oslo", 1)
     with pytest.raises(TypeError):
-        model.generate("x", temprature=1)
+        model.generate("x", temprature=1)  # type: ignore[call-arg]
     sync.call(p.aclose())
 
 

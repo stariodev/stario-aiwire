@@ -17,12 +17,13 @@ from collections.abc import Callable, Sequence
 from typing import Any, Literal, Unpack
 
 from stario_aiwire._errors import AIWireError, APIError, UnsupportedError
-from stario_aiwire._parts import Message, Text, Thinking
+from stario_aiwire._parts import Audio, Message, Text, Thinking
 from stario_aiwire._provider import Provider
 from stario_aiwire._providers import Settings
 from stario_aiwire._request import Request
 from stario_aiwire._results import Reply
-from stario_aiwire.vendors._base import vendor_error
+from stario_aiwire.vendors._base import no_field, own, vendor_error
+from stario_aiwire.vendors.anthropic import API_VERSION as ANTHROPIC_VERSION
 from stario_aiwire.vendors.anthropic import AnthropicAdapter
 from stario_aiwire.vendors.bedrock import VERSION as BEDROCK_VERSION
 from stario_aiwire.vendors.bedrock import BedrockAdapter
@@ -137,6 +138,7 @@ def azure_anthropic(
     api_key: str | None = None,
     token: Token | None = None,
     betas: Sequence[str] = (),
+    anthropic_version: str = ANTHROPIC_VERSION,
     **settings: Unpack[Settings],
 ) -> Provider:
     """Claude in Microsoft Foundry. The model is the deployment name.
@@ -160,7 +162,7 @@ def azure_anthropic(
     key = api_key or (None if token is not None else _env("ANTHROPIC_FOUNDRY_API_KEY"))
     if key is None:
         _layer(settings, "middleware", _bearer(token, "azure"))
-    adapter = AnthropicAdapter(betas=betas)
+    adapter = AnthropicAdapter(betas=betas, anthropic_version=anthropic_version)
     adapter.batches = False  # not verified on Foundry: reach it with provider.send
     return Provider(adapter, base_url=url, api_key=key, name="azure-anthropic", **settings)
 
@@ -294,8 +296,13 @@ def _databricks_error(status: int | None, data: Any, headers: Any) -> APIError:
     if isinstance(data, dict):
         if not err.kind and data.get("error_code"):
             err.kind = str(data["error_code"])
-        if err.retry_after is None and isinstance(data.get("retry_after"), int | float):
-            err.retry_after = float(data["retry_after"])
+        body_retry = data.get("retry_after")
+        if (
+            err.retry_after is None
+            and isinstance(body_retry, int | float)
+            and not isinstance(body_retry, bool)
+        ):
+            err.retry_after = float(body_retry)
         if data.get("limit_type") and err.message == "no message":
             err.message = (
                 f"rate limit {data['limit_type']}: {data.get('current')} of {data.get('limit')}"
@@ -306,6 +313,7 @@ def _databricks_error(status: int | None, data: Any, headers: Any) -> APIError:
 
 class _DatabricksErrors:
     batches = False  # Databricks batch inference is a SQL job, not these routes
+    body_retry_after = True
 
     def error(self, status: int | None, data: Any, headers: Any) -> APIError:
         return _databricks_error(status, data, headers)
@@ -362,11 +370,24 @@ class DatabricksChatAdapter(_DatabricksErrors, ChatAdapter):
             reply.message = Message("assistant", (*thoughts, *reply.message.parts))
         return reply
 
+    def _part(self, p: Any) -> dict[str, Any] | None:
+        if type(p) is Audio:
+            raise no_field(self.vendor, "audio input")
+        return super()._part(p)
+
     def _assistant(self, m: Message) -> dict[str, Any] | None:
         for p in m.parts:
             raw = p.raw if type(p) is Text and p.vendor == self.vendor else None
             if isinstance(raw, dict) and isinstance(raw.get("content"), list):
                 return {k: raw[k] for k in ("role", "content", "tool_calls") if raw.get(k)}
+        thoughts = [p.raw for p in m.parts if type(p) is Thinking and own(p, self.vendor)]
+        if thoughts:
+            msg = super()._assistant(m) or {"role": "assistant"}
+            blocks: list[Any] = list(thoughts)
+            if isinstance(msg.get("content"), str) and msg["content"]:
+                blocks.append({"type": "text", "text": msg["content"]})
+            msg["content"] = blocks
+            return msg
         return super()._assistant(m)
 
 

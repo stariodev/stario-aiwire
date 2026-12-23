@@ -22,7 +22,7 @@ import asyncio
 import inspect
 import re
 from collections.abc import Awaitable, Callable, Iterable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, is_dataclass
 from typing import Any, overload
 
 from stario.json import dumps as json_dumps
@@ -102,6 +102,8 @@ def _content(value: Any) -> str | tuple[str | Image, ...]:
         and all(isinstance(v, (str, Image)) for v in value)
     ):
         return tuple(value)
+    if is_dataclass(value) and not isinstance(value, type):
+        return json_dumps(asdict(value))
     return json_dumps(value)
 
 
@@ -153,7 +155,7 @@ def _from_function(
         if pname not in hints:
             raise TypeError(f"tool {fn.__name__}: parameter {pname!r} needs a type hint")
         hint = hints[pname]
-        prop = dict(schema_of(hint, strict=True))
+        prop = dict(schema_of(hint, strict=strict))
         if pname in arg_docs and "description" not in prop:
             prop["description"] = arg_docs[pname]
         properties[pname] = prop

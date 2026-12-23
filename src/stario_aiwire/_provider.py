@@ -45,7 +45,7 @@ from stario_aiwire._results import (
     Usage,
 )
 from stario_aiwire._schema import loader_of, name_of, output_schema_of
-from stario_aiwire._tools import ToolErrorHook, ToolLike, as_tools, call_tools
+from stario_aiwire._tools import Tool, ToolErrorHook, ToolLike, as_tools, call_tools
 from stario_aiwire.vendors._base import (
     SHAPE_ERRORS,
     Adapter,
@@ -114,6 +114,20 @@ class Options(CallOptions, total=False):
 
 
 _OPTION_NAMES = frozenset(Options.__required_keys__ | Options.__optional_keys__)
+_FACTORY_OPTION_NAMES = frozenset(
+    {
+        "api_key", "base_url", "api", "name", "organization", "project", "resource", "region",
+        "host", "token", "profile", "betas", "credentials", "publisher", "gateway",
+        "client_id", "client_secret", "access_key", "secret_key", "session_token",
+        "anthropic_version", "max_tokens_field", "system_role", "stream_usage",
+    }
+)  # fmt: skip
+
+
+def _provider_option_names() -> frozenset[str]:
+    from stario_aiwire._providers import Settings
+
+    return _FACTORY_OPTION_NAMES | Settings.__required_keys__ | Settings.__optional_keys__
 
 
 def check_options(options: Mapping[str, Any]) -> None:
@@ -122,9 +136,14 @@ def check_options(options: Mapping[str, Any]) -> None:
     unknown = options.keys() - _OPTION_NAMES
     if not unknown:
         return
+    name = sorted(unknown)[0]
+    if name in _provider_option_names():
+        raise TypeError(
+            f"{name!r} is a provider setting, not a model option "
+            f"(pass it to the provider factory, or in settings={{{name!r}: ...}} to connect())"
+        )
     import difflib  # only on the error path
 
-    name = sorted(unknown)[0]
     close = difflib.get_close_matches(name, sorted(_OPTION_NAMES), n=1)
     hint = f"; did you mean {close[0]!r}?" if close else ""
     raise TypeError(
@@ -222,7 +241,7 @@ class Provider:
         self._transport = Transport(tls=_shared_tls(), shared=shared) if transport is None else None
         layers = list(middleware)
         if max_retries > 0:
-            layers.append(retrying(max_retries))
+            layers.append(retrying(max_retries, body_retry_after=adapter.body_retry_after))
         layers.extend(attempt_middleware)
         self.client = Client(
             base_url=base_url.rstrip("/"),
@@ -239,9 +258,11 @@ class Provider:
     def model(self, name: str, **defaults: Unpack[Options]) -> Model:
         """A model on this provider, with default options for every call."""
         check_options(defaults)
+        if defaults.get("headers"):
+            defaults = {**defaults, "headers": _lower_headers(defaults["headers"])}  # type: ignore[assignment]
         return Model(self, name, defaults)
 
-    async def send(self, request: Request) -> Any:
+    async def send(self, request: Request, *, model: str = "") -> Any:
         """Send a request and return Stario's `Response`, its body read.
 
         A status of 400 or more raises the vendor's `APIError`. This is how
@@ -266,13 +287,14 @@ class Provider:
             async with self.limit:
                 response = await self.client.request(request.method, request.path, **kwargs)
         if response.status_code >= 400:
-            raise self.adapter.error(response.status_code, _body(response), response.headers)
+            err = self.adapter.error(response.status_code, _body(response), response.headers)
+            raise _attach_error_context(err, request, model)
         return response
 
     @property
     def batches(self) -> Batches:
         """Batch jobs on this vendor (about half the price, answered within 24 hours):
-        `create`, `get`, `wait`, `cancel`, `results`. Raises `AIWireError` for a
+        `create`, `get`, `wait`, `cancel`, `results`. Raises `UnsupportedError` for a
         vendor with no batch API."""
         if self._batches is None:
             from stario_aiwire._batches import Batches
@@ -341,6 +363,17 @@ class Provider:
         return f"Provider({self.name!r}, {self.client.base_url!r})"
 
 
+def _lower_headers(headers: Mapping[str, str]) -> dict[str, str]:
+    return {k.lower(): v for k, v in headers.items()}
+
+
+def _decode_error_body(raw: bytes) -> Any:
+    try:
+        return json_loads(raw)
+    except (ValueError, RecursionError):
+        return raw.decode("utf-8", "replace")
+
+
 def _body(response: Any) -> Any:
     try:
         return response.json()
@@ -387,9 +420,10 @@ class Model:
     owns_provider: bool = False
 
     def with_options(self, **changes: Unpack[Options]) -> Model:
-        """The same model with other default options (merged as a call's are)."""
+        """The same model with other default options (merged as a call's are).
+        The returned model does not own its provider."""
         check_options(changes)
-        return Model(self.provider, self.name, self._merged(changes), self.owns_provider)
+        return Model(self.provider, self.name, self._merged(changes), owns_provider=False)
 
     # -- requests --------------------------------------------------------------------
 
@@ -417,6 +451,7 @@ class Model:
         """`request()` without the copy: the calls send it at once, unseen."""
         merged = self._merged(options)
         call = self._call(prompt, merged, stream)
+        _check_tool_choice(call, merged.get("extra"))
         if output is not None:
             call.output_schema = output_schema_of(output)
             call.output_name = name_of(output)
@@ -425,7 +460,7 @@ class Model:
         if merged.get("extra"):
             merge(req.body, merged["extra"])
         if merged.get("headers"):
-            req.headers.update(merged["headers"])  # type: ignore[arg-type]
+            req.headers.update(_lower_headers(merged["headers"]))  # type: ignore[arg-type]
         if "timeout" in merged:
             req.timeout = merged["timeout"]
         elif stream:
@@ -461,7 +496,7 @@ class Model:
 
     async def _generate(self, req: Request) -> Reply:
         provider = self.provider
-        response = await provider.send(req)
+        response = await provider.send(req, model=self.name)
         reply = _parse(provider.adapter, provider.adapter.reply, _json(provider, response))
         reply.headers = response.headers
         reply.status = response.status_code
@@ -563,10 +598,10 @@ class Model:
         """Input tokens a call would cost (Anthropic, OpenAI Responses, Gemini)."""
         merged = self._merged(options)
         adapter = self.provider.adapter
-        req = adapter.count_request(self._call(prompt, merged, False))
-        if merged.get("extra"):
-            merge(req.body, merged["extra"])
-        response = await self.provider.send(self._own(req, merged))
+        call = self._call(prompt, merged, False)
+        _check_tool_choice(call, merged.get("extra"))
+        req = adapter.count_request(call, merged.get("extra"))
+        response = await self.provider.send(self._own(req, merged), model=self.name)
         count = _parse(adapter, adapter.token_count, _json(self.provider, response))
         count.headers = response.headers
         count.status = response.status_code
@@ -742,6 +777,11 @@ class Model:
             await self.provider.aclose()
 
     async def __aenter__(self) -> Self:
+        if not self.owns_provider:
+            raise TypeError(
+                "this Model does not own its Provider; "
+                "use 'async with provider:' or 'async with ai.connect(\"vendor:model\"):'"
+            )
         return self
 
     async def __aexit__(
@@ -766,11 +806,16 @@ class Model:
             return self.defaults
         check_options(options)
         out: dict[str, Any] = {**self.defaults, **options}
-        for key in ("extra", "headers"):
-            mine, theirs = self.defaults.get(key), options.get(key)
-            if mine and theirs:
-                a, b = cast(dict[str, Any], mine), cast(dict[str, Any], theirs)
-                out[key] = merge(dict(a), b) if key == "extra" else {**a, **b}
+        mine_extra, theirs_extra = self.defaults.get("extra"), options.get("extra")
+        if mine_extra and theirs_extra:
+            out["extra"] = merge(dict(mine_extra), theirs_extra)
+        mine_headers, theirs_headers = self.defaults.get("headers"), options.get("headers")
+        if mine_headers and theirs_headers:
+            out["headers"] = {**_lower_headers(mine_headers), **_lower_headers(theirs_headers)}
+        elif theirs_headers:
+            out["headers"] = _lower_headers(theirs_headers)
+        elif mine_headers:
+            out["headers"] = _lower_headers(mine_headers)
         return out  # type: ignore[return-value]
 
     def _call(self, prompt: Prompt, merged: Options, stream: bool) -> Call:
@@ -805,7 +850,7 @@ class Model:
 
     def _own(self, req: Request, merged: Mapping[str, Any]) -> Request:
         if merged.get("headers"):
-            req.headers.update(merged["headers"])
+            req.headers.update(_lower_headers(merged["headers"]))
         if "timeout" in merged:
             req.timeout = merged["timeout"]
         return req
@@ -834,10 +879,10 @@ class Model:
             else:
                 merge(req.body, extra)
         if headers:
-            req.headers.update(headers)
+            req.headers.update(_lower_headers(headers))
         if timeout is not ...:
             req.timeout = timeout
-        response = await self.provider.send(req)
+        response = await self.provider.send(req, model=self.name)
         return (response.content if req.binary else _json(self.provider, response)), response
 
 
@@ -1054,7 +1099,7 @@ class Stream:
             # vendor (no result, no signature): the message keeps the text,
             # and `raw` keeps everything that arrived.
             reply.stop, reply.stop_raw = "cancelled", ""
-            texts = tuple(part for part in reply.message.parts if isinstance(part, Text))
+            texts = tuple(Text(part.text) for part in reply.message.parts if isinstance(part, Text))
             reply.message = Message("assistant", texts)
         self._reply = reply
         await self._provider.report(reply.model or self._model, reply.usage)
@@ -1062,12 +1107,9 @@ class Stream:
     async def _error(self, response: Any) -> APIError:
         """The vendor's error from a failed stream's body; the exchange ends."""
         try:
-            raw = await response.body()
-            try:
-                data: Any = json_loads(raw)
-            except (ValueError, RecursionError):
-                data = raw.decode("utf-8", "replace")
-            return self._provider.adapter.error(response.status_code, data, response.headers)
+            data = _decode_error_body(await response.body())
+            err = self._provider.adapter.error(response.status_code, data, response.headers)
+            return _attach_error_context(err, self._request, self._model)
         finally:
             await self._block.__aexit__(None, None, None)
 
@@ -1112,37 +1154,28 @@ class Stream:
         )
         data: Any = None  # the event being read, shown when it is not the vendor's shape
         try:
-            if decode is None:
-                async for event in source:
+            async for event in source:
+                if decode is None:
                     data = event["data"]
                     if data == "[DONE]" or not data:
                         continue
-                    try:
-                        state.feed(event.get("event", ""), json_loads(data), out)
-                    except APIError as exc:  # an error event: give it the response's headers
-                        if exc.headers is None:
-                            exc.headers = self.response.headers
-                        raise
-                    if out:
-                        for item in out:
-                            if type(item) is not TextDelta or type(item.text) is not str:
-                                checked_event(item)  # raises for a field of the wrong type
-                            yield item
-                        out.clear()
-            else:
-                async for name, data in source:
-                    try:
-                        state.feed(name, data, out)
-                    except APIError as exc:
-                        if exc.headers is None:
-                            exc.headers = self.response.headers
-                        raise
-                    if out:
-                        for item in out:
-                            if type(item) is not TextDelta or type(item.text) is not str:
-                                checked_event(item)  # raises for a field of the wrong type
-                            yield item
-                        out.clear()
+                    name, parsed = event.get("event", ""), json_loads(data)
+                else:
+                    name, data = event
+                    parsed = data
+                try:
+                    state.feed(name, parsed, out)
+                except APIError as exc:  # an error event: give it the response's headers
+                    if exc.headers is None:
+                        exc.headers = self.response.headers
+                    _attach_error_context(exc, self._request, self._model)
+                    raise
+                if out:
+                    for item in out:
+                        if type(item) is not TextDelta or type(item.text) is not str:
+                            checked_event(item)  # raises for a field of the wrong type
+                        yield item
+                    out.clear()
         except Exception as exc:
             self._failed = True
             if isinstance(exc, AIWireError) or not isinstance(exc, SHAPE_ERRORS):
@@ -1186,6 +1219,37 @@ class Stream:
         return self._reply
 
 
+def _attach_error_context(err: APIError, req: Request, model: str = "") -> APIError:
+    if not err.method:
+        err.method = req.method
+    if not err.path:
+        err.path = req.path
+    if not err.model:
+        err.model = model or _model_of(req)
+    return err
+
+
+def _check_tool_choice(call: Call, extra: dict[str, Any] | None) -> None:
+    choice = call.tool_choice
+    if not isinstance(choice, str) or choice in ("auto", "none", "required"):
+        return
+    tool_names = {t.name for t in call.tools if isinstance(t, Tool)}
+    has_vendor_tools = any(isinstance(t, dict) for t in call.tools) or bool(
+        extra and "tools" in extra
+    )
+    if choice == "any" and not has_vendor_tools and "any" not in tool_names:
+        raise ValueError("tool_choice='any' is not valid; use 'required' to force any tool")
+    if call.tools and not has_vendor_tools and choice not in tool_names:
+        import difflib  # only on the error path
+
+        candidates = sorted({"auto", "none", "required", *tool_names})
+        close = difflib.get_close_matches(choice, candidates, n=1)
+        hint = f"; did you mean {close[0]!r}?" if close else ""
+        raise ValueError(
+            f"unknown tool_choice {choice!r}{hint} (tools: {', '.join(sorted(tool_names))})"
+        )
+
+
 def _model_of(request: Request) -> str:
     model = request.body.get("model") if isinstance(request.body, dict) else None
     return model if isinstance(model, str) else ""
@@ -1194,13 +1258,14 @@ def _model_of(request: Request) -> str:
 # -- retries ---------------------------------------------------------------------------
 
 
-def retrying(max_retries: int) -> Middleware:
+def retrying(max_retries: int, *, body_retry_after: bool = False) -> Middleware:
     """Stario client middleware: retry what is safe, before any answer byte.
 
     On a failed connect, and on 408, 409, 429, 500, 502, 503, 504, 529 unless
     the vendor says `x-should-retry: false`. The wait is the vendor's
-    `retry-after(-ms)`; a wait over 60 s returns the error instead. With no
-    such header: 0.5 s doubling with jitter, up to 8 s.
+    `retry-after(-ms)` (or `retry_after` in a 429 JSON body when
+    `body_retry_after=True`); a wait over 60 s returns the error instead.
+    With no such header: 0.5 s doubling with jitter, up to 8 s.
     """
 
     def wrap(send: Any) -> Any:
@@ -1220,6 +1285,15 @@ def retrying(max_retries: int) -> Middleware:
                 if not _should_retry(response):
                     return response
                 delay = parse_retry_after(response.headers)
+                if delay is None and body_retry_after and response.status_code == 429:
+                    raw = await response.body()
+                    try:
+                        data = json_loads(raw)
+                    except (ValueError, RecursionError):
+                        data = None
+                    body_retry = data.get("retry_after") if isinstance(data, dict) else None
+                    if isinstance(body_retry, int | float) and not isinstance(body_retry, bool):
+                        delay = float(body_retry)
                 if delay is not None and delay > MAX_RETRY_AFTER:
                     return response
                 await response.aclose()

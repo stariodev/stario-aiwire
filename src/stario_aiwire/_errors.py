@@ -44,6 +44,9 @@ class APIError(AIWireError):
         headers: Headers | None = None,
         body: Any = None,
         vendor: str = "",
+        model: str = "",
+        method: str = "",
+        path: str = "",
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -54,13 +57,18 @@ class APIError(AIWireError):
         self.headers: Headers = cast(Any, headers)  # set from the response by the library
         self.body = body
         self.vendor = vendor
+        self.model = model
+        self.method = method
+        self.path = path
 
     def __str__(self) -> str:
         head = f"{self.vendor} " if self.vendor else ""
         head += f"{self.status} " if self.status is not None else "stream error "
         head += f"{self.kind}: " if self.kind else ""
+        on_model = f" on {self.model}" if self.model else ""
+        where = f" ({self.method} {self.path})" if self.method and self.path else ""
         tail = f" (request {self.request_id})" if self.request_id else ""
-        return f"{head}{self.message}{tail}"
+        return f"{head}{self.message}{on_model}{where}{tail}"
 
 
 class BadRequestError(APIError):

@@ -33,7 +33,7 @@ from stario_aiwire._errors import (
     RateLimitError,
     ServerError,
 )
-from stario_aiwire._request import Request
+from stario_aiwire._request import Request, merge
 from stario_aiwire._results import ModelInfo, TokenCount
 from stario_aiwire.vendors._base import Call, vendor_error
 from stario_aiwire.vendors.anthropic import AnthropicAdapter
@@ -91,10 +91,13 @@ class BedrockAdapter(AnthropicAdapter):
         path = f"/model/{quote(call.model, safe='')}/{action}"
         return Request("POST", path, self._body(call), headers=headers, stream=call.stream)
 
-    def count_request(self, call: Call) -> Request:
+    def count_request(self, call: Call, extra: dict[str, Any] | None = None) -> Request:
         import base64
 
-        body = base64.b64encode(json_dumps(self._body(call)).encode()).decode()
+        inner = self._body(call)
+        if extra:
+            merge(inner, extra)
+        body = base64.b64encode(json_dumps(inner).encode()).decode()
         path = f"/model/{quote(call.model, safe='')}/count-tokens"
         return Request("POST", path, {"input": {"invokeModel": {"body": body}}})
 

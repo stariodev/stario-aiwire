@@ -33,7 +33,7 @@ from stario_aiwire._parts import (
     ToolResult,
     VendorBlock,
 )
-from stario_aiwire._request import Request
+from stario_aiwire._request import Request, merge
 from stario_aiwire._results import (
     Event,
     ModelInfo,
@@ -82,9 +82,16 @@ class AnthropicAdapter(Adapter):
     # here, the body's `anthropic_version` on Bedrock and Vertex.
     anthropic_version = API_VERSION
 
-    def __init__(self, *, betas: Sequence[str] = (), bearer: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        betas: Sequence[str] = (),
+        bearer: bool = False,
+        anthropic_version: str = API_VERSION,
+    ) -> None:
         self.betas = tuple(betas)
         self.bearer = bearer
+        self.anthropic_version = anthropic_version
 
     def auth_headers(self, api_key: str | None) -> dict[str, str]:
         headers = {"anthropic-version": self.anthropic_version}
@@ -142,9 +149,11 @@ class AnthropicAdapter(Adapter):
 
     # -- tokens and models -------------------------------------------------------------
 
-    def count_request(self, call: Call) -> Request:
+    def count_request(self, call: Call, extra: dict[str, Any] | None = None) -> Request:
         body = self.chat_request(call).body
         keep = {k: body[k] for k in _COUNT_KEYS if k in body}
+        if extra:
+            merge(keep, extra)
         return Request("POST", "/v1/messages/count_tokens", keep)
 
     def token_count(self, data: Any) -> TokenCount:
@@ -319,7 +328,7 @@ class _Stream:
     """Rebuilds the message from `message_start`, block events and `message_delta`."""
 
     __slots__ = (
-        "blocks", "done", "error", "jsons", "message", "stop", "texts", "thinks", "usage",
+        "blocks", "done", "error", "jsons", "message", "sigs", "stop", "texts", "thinks", "usage",
     )  # fmt: skip
 
     def __init__(self, error: Any) -> None:
@@ -328,6 +337,7 @@ class _Stream:
         self.blocks: dict[int, dict[str, Any]] = {}
         self.texts: dict[int, list[str]] = {}
         self.thinks: dict[int, list[str]] = {}
+        self.sigs: dict[int, list[str]] = {}
         self.jsons: dict[int, list[str]] = {}
         self.usage: dict[str, Any] = {}
         self.stop = ""
@@ -356,7 +366,7 @@ class _Stream:
                 out.append(ThinkingDelta(text))
                 return
             elif dtype == "signature_delta":
-                self.blocks[index]["signature"] = delta["signature"]
+                self.sigs.setdefault(index, []).append(delta["signature"])
             elif dtype == "citations_delta":
                 block = self.blocks[index]
                 if not isinstance(block.get("citations"), list):
@@ -373,6 +383,7 @@ class _Stream:
                 self.texts[index] = [block.get("text") or ""]
             elif btype == "thinking":
                 self.thinks[index] = [block.get("thinking") or ""]
+                self.sigs[index] = [block["signature"]] if block.get("signature") else []
             elif "input" in block:
                 self.jsons[index] = []
                 if btype == "tool_use":
@@ -406,6 +417,8 @@ class _Stream:
                 block["text"] = "".join(self.texts[index])
             elif btype == "thinking":
                 block["thinking"] = "".join(self.thinks[index])
+                if joined := "".join(self.sigs.get(index) or ()):
+                    block["signature"] = joined
             if index in self.jsons:
                 text = "".join(self.jsons[index])
                 arguments, bad = parse_arguments(text)

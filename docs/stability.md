@@ -7,7 +7,8 @@ maintainer: what happens to my code?"
 ## What is public
 
 The public API is every name in `stario_aiwire.__all__`, the modules
-`stario_aiwire.testing`, `stario_aiwire.sync` and `stario_aiwire.auth`, and the
+`stario_aiwire.testing`, `stario_aiwire.sync`, `stario_aiwire.auth`,
+`stario_aiwire.mcp` and `stario_aiwire.prices`, and the
 attributes those names document. A name that starts with `_` is private,
 and so is every module that starts with `_`. `dir(stario_aiwire)` lists the
 public names only.
@@ -53,7 +54,7 @@ can send another version today: `headers={"anthropic-version": "..."}` or
 
 ## If the project stops
 
-The library is about 8 000 lines of plain Python with no generated code.
+The library is about 12 000 lines of plain Python with no generated code.
 Each vendor is one adapter file (300 to 600 lines) that builds a request
 and parses JSON. Two ways out:
 

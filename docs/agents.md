@@ -18,9 +18,10 @@ parts:
   failover, spend caps, traces and tests.
 
 `examples/agent_today.py` is a support agent built with these parts. It
-shows the gaps: the streaming loop is written by hand, `run()` gives no
-tool events, a tool that needs a person's yes cannot pause the loop
-across web requests, and messages do not serialise to JSON.
+shows the remaining gaps: the streaming loop is written by hand, `run()` gives
+no tool events, and a tool that needs a person's yes cannot pause the loop
+across web requests (`ai.dumps`, `ai.loads` and `ai.pending_calls` shipped in
+0.3.0 to save and resume conversations).
 
 ## The idea: the history is the state
 
@@ -87,7 +88,7 @@ From each framework's docs, read 2026-12-11.
 | Agent loop, structured output | all | yes (`run`, `output=`) |
 | Streaming loop with tool start and end events | all | no: hand-written loop |
 | Tool approval that pauses, resume in a later request | all but the Claude Agent SDK | no |
-| Saved conversations | all (sessions, checkpointers, stores) | no: messages do not serialise |
+| Saved conversations | all (sessions, checkpointers, stores) | yes (`ai.dumps`, `ai.loads`, `ai.pending_calls`) |
 | History compaction | all but Vercel | no |
 | Agent as a tool, subagents | all | no (plain code works) |
 | MCP client | all | yes |
