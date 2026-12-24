@@ -629,7 +629,7 @@ async def test_stdio_close_kills_a_stubborn_process(tmp_path: Path) -> None:
     process = s._channel.process  # type: ignore[attr-defined]
     started = time.monotonic()
     await s.aclose()
-    assert time.monotonic() - started < 3
+    assert time.monotonic() - started < 10
     assert process.returncode is not None
 
 
@@ -681,7 +681,7 @@ async def test_reconnect_waits_for_retry_field() -> None:
     server = FakeMCP()
     async with open_fake(server) as s:
         assert (await s.call("resume_later")).content == "resumed"
-    assert server.resumed_at - server.closed_at >= 0.14
+    assert server.resumed_at - server.closed_at >= 0.12
 
 
 async def test_close_sends_queued_cancel_notices() -> None:

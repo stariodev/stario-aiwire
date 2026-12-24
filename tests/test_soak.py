@@ -81,7 +81,10 @@ async def test_a_stream_left_early_is_freed_without_the_cyclic_gc() -> None:
                     break
             del s
         # The loop closes a generator left by `break` in a task it schedules: let it run.
-        await asyncio.sleep(0.01)
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if _streams_alive() == before:
+                break
         assert _streams_alive() == before
     finally:
         gc.enable()
@@ -105,7 +108,10 @@ async def test_a_stream_that_fails_to_open_leaves_no_cycle() -> None:
                     raise AssertionError("the stream opened")
             except ai.APIError:
                 pass
-        await asyncio.sleep(0.01)
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if _streams_alive() == before:
+                break
         assert _streams_alive() == before
     finally:
         gc.enable()

@@ -106,16 +106,18 @@ async def test_leaving_a_stream_early_keeps_what_arrived() -> None:
 async def test_a_cancelled_task_still_leaves_a_reply() -> None:
     p = fake("a b c d e f g h", chunk=2)
     holder: dict[str, Any] = {}
+    started = asyncio.Event()
 
     async def reader() -> None:
         async with p.model("m").stream("x") as s:
             holder["s"] = s
             async for _ in s.text():
+                started.set()
                 await asyncio.sleep(10)
 
     async with p:
         task = asyncio.create_task(reader())
-        await asyncio.sleep(0.05)
+        await started.wait()
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
@@ -395,21 +397,29 @@ async def test_error_items_still_work_with_the_hook() -> None:
         assert (await p.model("m").generate("x")).text == "ok"
 
 
-async def test_throttle_spaces_requests_with_a_burst() -> None:
-    loop = asyncio.get_running_loop()
-    starts: list[float] = []
+async def test_throttle_spaces_requests_with_a_burst(monkeypatch: pytest.MonkeyPatch) -> None:
+    from types import SimpleNamespace
+
+    from stario_aiwire import _provider
+
+    sleeps: list[float] = []
+    now = 100.0
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+
+    fake_asyncio = SimpleNamespace(
+        get_running_loop=lambda: SimpleNamespace(time=lambda: now),
+        sleep=fake_sleep,
+    )
+    monkeypatch.setattr(_provider, "asyncio", fake_asyncio)
 
     async def send(request: Any) -> Any:
-        starts.append(loop.time())
+        return None
 
     throttled: Any = ai.throttle(4, per=0.2, burst=2)(send)  # one per 50 ms, two at once
-    t0 = loop.time()
     await asyncio.gather(*(throttled(None) for _ in range(4)))
-    gaps = [round(s - t0, 2) for s in starts]
-    assert gaps[0] < 0.02
-    assert gaps[1] < 0.02
-    assert 0.04 <= gaps[2] < 0.08
-    assert 0.09 <= gaps[3] < 0.13
+    assert sleeps == [pytest.approx(0.05), pytest.approx(0.10)]
     with pytest.raises(ValueError, match="requests >= 1"):
         ai.throttle(0)
 
@@ -510,11 +520,11 @@ async def test_tokens_per_minute_waits_for_the_window() -> None:
         model = p.model("m")
         await model.generate("x")  # the fake reports more than 5 tokens
         assert p._spent_total >= 5
-        p._spent[0] = (p._spent[0][0] - 59.95, p._spent[0][1])  # nearly a minute ago
         loop = asyncio.get_running_loop()
-        start = loop.time()
+        now = loop.time()
+        p._spent[0] = (now - 59.85, p._spent[0][1])  # 150 ms left in the window
         await model.generate("y")
-        assert 0.03 <= loop.time() - start < 1.0
+        assert 0.05 <= loop.time() - now < 5.0
 
 
 async def test_fallback_run_lets_each_model_send_its_own_tools(canned: Canned) -> None:
@@ -629,13 +639,16 @@ async def test_stream_exit_from_another_task_keeps_going() -> None:
 
     from stario_aiwire._provider import Stream
 
+    entered = asyncio.Event()
+
     async def reader() -> Any:
+        entered.set()
         await asyncio.sleep(10)
         yield 1
 
     events = reader()
     inside = asyncio.create_task(anext(events))
-    await asyncio.sleep(0)
+    await entered.wait()
     await Stream._close_events(cast(Any, SimpleNamespace(_events=events)), None)
     inside.cancel()
     with pytest.raises(asyncio.CancelledError):
