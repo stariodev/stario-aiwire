@@ -1,5 +1,7 @@
 # stario-aiwire
 
+[![CI](https://github.com/stariodev/stario-aiwire/actions/workflows/ci.yml/badge.svg)](https://github.com/stariodev/stario-aiwire/actions/workflows/ci.yml)
+
 The AI vendors' REST APIs on Stario's HTTP/2 client: Anthropic, OpenAI,
 Gemini, the hosts that copy OpenAI's Chat Completions, and the clouds that
 resell them (Azure, Bedrock, Vertex, Databricks). Chat, tools, typed output,
@@ -10,7 +12,15 @@ dependency is [Stario](https://stario.dev).
 
 For apps and coding agents: [`skills/stario-aiwire/SKILL.md`](skills/stario-aiwire/SKILL.md)
 shows how a Stario app uses it (bootstrap, a streamed answer on a page,
-tools, typed output, costs, errors, offline tests).
+tools, typed output, sub-agents, costs, errors, offline tests).
+
+## Install
+
+```bash
+uv add stario-aiwire
+# or
+pip install stario-aiwire
+```
 
 ```python
 import stario_aiwire as ai
@@ -45,7 +55,10 @@ async with ai.anthropic() as claude:  # reads ANTHROPIC_API_KEY
 
 ## What is checked
 
-- **Unit and fuzz tests:** 437 tests on Python 3.14 and 3.14t. A seeded fuzz
+- **Unit, property, and fuzz tests:** tested on Python 3.12, 3.13, 3.14, and 3.14t.
+  Hypothesis property tests (`tests/test_properties.py`) verify lossless store
+  round-trips, schema laws, merge/header normalization, WAV framing, stateful
+  budget monotonicity, and stream chunk-boundary independence. A seeded fuzz
   suite (`tests/test_fuzz.py`, `AIWIRE_FUZZ=<n>` for more cases) sends
   broken, hostile and truncated answers on every wire: every one ends as a
   result or an `AIWireError`, never an internal error or a hang.
@@ -872,8 +885,7 @@ uv run pytest -q
 uv run ruff check src tests && uv run pyrefly check
 ```
 
-The design is in [docs/design.md](docs/design.md); the audit behind 0.2.0
-is in [docs/api-audit.md](docs/api-audit.md).
+The design is in [docs/design.md](docs/design.md).
 
 ## License
 

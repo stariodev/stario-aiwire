@@ -1,4 +1,4 @@
-"""A support agent with stario-aiwire 0.3.0, as the library stands today.
+"""A support agent with stario-aiwire 0.4.0, as the library stands today.
 
 Run it with no key (a scripted vendor answers):
 
@@ -54,9 +54,8 @@ NEEDS_YES = {"refund"}
 
 
 async def ask_person(question: str) -> bool:
-    # GAP: a web app cannot wait here. The request ends; the yes comes in a
-    # later request, maybe in another process. The library has no way to
-    # save the loop and resume it, and messages do not serialise to JSON yet.
+    # GAP: a web app cannot wait here. Save history with ai.dumps(), ask the
+    # user in the page, then resume with ai.loads() and ai.pending_calls().
     print(f"  [approval] {question} -> yes")
     return True
 
@@ -99,8 +98,7 @@ async def main() -> None:
         provider.model("claude-opus-5-5"), ShopTools(shop), "Please refund my order A-1001."
     )
     print(f"refunded: {shop.refunded}; {len(history)} messages")
-    # GAP: to keep this conversation in SQLite, the app has to write its own
-    # Message <-> JSON code (parts include thinking signatures and vendor blocks).
+    # Save history in SQLite with ai.dumps(history); restore with ai.loads().
 
 
 if __name__ == "__main__":

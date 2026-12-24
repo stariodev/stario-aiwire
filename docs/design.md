@@ -1,9 +1,6 @@
 # stario-aiwire: design
 
-Status: 0.3.0, December 2026. 0.2.0 was a rebuild from the ground up on
-the rules in [api-audit.md](api-audit.md); 0.3.0 adds what the persona
-review ([persona-review.md](persona-review.md)) found missing (sections 12
-to 15). This note says what the library is and why
+Status: 0.4.0, December 2026. This note says what the library is and why
 each part has its shape.
 
 ## 1. The idea
@@ -27,7 +24,7 @@ code keeps them.
 3. **One escape hatch, merged last:** `extra` into the body, `headers` over
    the provider's. Model and call options merge deeply.
 4. **No capability tables here.** A setting goes to the vendor's field; where
-   the vendor has none, `ValueError` before a request. No value checks, no
+   the vendor has none, `UnsupportedError` before a request. No value checks, no
    model-name checks.
 5. **`None` is unset**, tested with `is None`. A `0` is sent.
 6. **No invented content:** no prompt text, no default voice, no guessed
@@ -176,8 +173,8 @@ of every wire; `AIWIRE_FUZZ=<n>` runs n times as many cases.
 File uploads (reachable through `provider.send`), video, realtime voice,
 streamed images and speech, Bedrock Converse (one API for every Bedrock
 model; Claude goes through InvokeModel), AWS SSO and assume-role profiles,
-Google workload identity federation, a price table (prices change; the
-`on_usage` hook gives the tokens).
+Google workload identity federation. (`stario_aiwire.prices` ships a
+list-price table outside the core.)
 
 ## 11. Batches
 

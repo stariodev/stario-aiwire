@@ -145,9 +145,12 @@ class Adapter:
     # The cloud hosts set it False: their batch services differ.
     batches: bool = True
 
+    # Read `retry_after` from a 429 JSON body when the header is missing (Databricks).
+    body_retry_after: bool = False
+
     # -- the calls that are not chat turns ---------------------------------------------
 
-    def count_request(self, call: Call) -> Request:
+    def count_request(self, call: Call, extra: dict[str, Any] | None = None) -> Request:
         raise self._none("token counting")
 
     def token_count(self, data: Any) -> TokenCount:
@@ -211,16 +214,21 @@ def parse_arguments(text: str) -> tuple[dict[str, Any], str | None]:
 
 
 def parse_retry_after(headers: Any) -> float | None:
+    import math
+
     ms = headers.get("retry-after-ms")
     if ms:
         try:
-            return float(ms) / 1000
+            val = float(ms) / 1000
+            if math.isfinite(val):
+                return val
         except ValueError:
             pass
     value = headers.get("retry-after")
     if value:
         try:
-            return float(value)
+            val = float(value)
+            return val if math.isfinite(val) else None
         except ValueError:
             return None  # an HTTP date: rare from model vendors
     return None

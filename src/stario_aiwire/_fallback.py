@@ -29,7 +29,7 @@ from typing import Any, Unpack
 
 from stario.http.client import ConnectError
 
-from stario_aiwire._errors import APIError
+from stario_aiwire._errors import APIError, AuthenticationError, BadRequestError
 from stario_aiwire._parts import Prompt
 from stario_aiwire._provider import (
     RETRY_STATUSES,
@@ -50,7 +50,9 @@ type FallbackHook = Callable[[Model, BaseException], Awaitable[None] | None]
 def worth_another(exc: BaseException) -> bool:
     """The default rule: a connect failure, a deadline, or a retryable status."""
     if isinstance(exc, APIError):
-        return exc.status is None or exc.status in RETRY_STATUSES
+        if exc.status is not None:
+            return exc.status in RETRY_STATUSES
+        return not isinstance(exc, (BadRequestError, AuthenticationError))
     return isinstance(exc, (ConnectError, TimeoutError))
 
 

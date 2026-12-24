@@ -23,11 +23,13 @@ from __future__ import annotations
 import asyncio
 import os
 import threading
-from collections.abc import Awaitable, Callable, Coroutine, Iterator
+from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping, Sequence
 from types import TracebackType
-from typing import Any, Self
+from typing import TYPE_CHECKING, Any, Self, Unpack
 
-from stario_aiwire._provider import Model, Stream
+from stario_aiwire._parts import Audio, Image, Prompt
+from stario_aiwire._provider import CallOptions, Model, Options, Stream
+from stario_aiwire._request import Request
 from stario_aiwire._results import (
     Embeddings,
     Event,
@@ -38,6 +40,10 @@ from stario_aiwire._results import (
     TokenCount,
     Transcript,
 )
+from stario_aiwire._tools import ToolErrorHook, ToolLike
+
+if TYPE_CHECKING:
+    from stario_aiwire._batches import Batch
 
 _lock = threading.Lock()
 _loop: asyncio.AbstractEventLoop | None = None
@@ -99,43 +105,176 @@ class SyncModel:
     def __init__(self, model: Model) -> None:
         self.model = model
 
-    def generate(self, *args: Any, **kwargs: Any) -> Reply:
+    def generate(
+        self, prompt: Prompt | Request, *, output: Any = None, **options: Unpack[Options]
+    ) -> Reply:
         """`Model.generate`, blocking."""
-        return call(self.model.generate(*args, **kwargs))
+        return call(self.model.generate(prompt, output=output, **options))
 
-    def extract(self, *args: Any, **kwargs: Any) -> Any:
+    def extract[T](
+        self, output: type[T], prompt: Prompt, *, retries: int = 0, **options: Unpack[Options]
+    ) -> T:
         """`Model.extract`, blocking."""
-        return call(self.model.extract(*args, **kwargs))
+        return call(self.model.extract(output, prompt, retries=retries, **options))
 
-    def run(self, *args: Any, **kwargs: Any) -> Run:
+    def run(
+        self,
+        prompt: Prompt,
+        *,
+        tools: Sequence[ToolLike] | None = None,
+        max_steps: int = 10,
+        output: Any = None,
+        on_step: Callable[[Reply], Awaitable[None] | None] | None = None,
+        concurrency: int | None = None,
+        on_tool_error: ToolErrorHook | None = None,
+        **options: Unpack[CallOptions],
+    ) -> Run:
         """`Model.run`, blocking. Tools may be sync or async functions; async
         ones run on the library's loop."""
-        return call(self.model.run(*args, **kwargs))
+        return call(
+            self.model.run(
+                prompt,
+                tools=tools,
+                max_steps=max_steps,
+                output=output,
+                on_step=on_step,
+                concurrency=concurrency,
+                on_tool_error=on_tool_error,
+                **options,
+            )
+        )
 
-    def stream(self, *args: Any, **kwargs: Any) -> SyncStream:
+    def stream(
+        self, prompt: Prompt | Request, *, output: Any = None, **options: Unpack[Options]
+    ) -> SyncStream:
         """`Model.stream`, blocking: `with model.stream(...) as s:`."""
-        return SyncStream(self.model.stream(*args, **kwargs))
+        return SyncStream(self.model.stream(prompt, output=output, **options))
 
-    def count_tokens(self, *args: Any, **kwargs: Any) -> TokenCount:
-        return call(self.model.count_tokens(*args, **kwargs))
+    def batch(
+        self, prompts: Mapping[str, Prompt], *, output: Any = None, **options: Unpack[Options]
+    ) -> Batch:
+        """`Model.batch`, blocking."""
+        return call(self.model.batch(prompts, output=output, **options))
 
-    def embed(self, *args: Any, **kwargs: Any) -> Embeddings:
-        return call(self.model.embed(*args, **kwargs))
+    def count_tokens(self, prompt: Prompt, **options: Unpack[Options]) -> TokenCount:
+        return call(self.model.count_tokens(prompt, **options))
 
-    def image(self, *args: Any, **kwargs: Any) -> Images:
-        return call(self.model.image(*args, **kwargs))
+    def embed(
+        self,
+        texts: Sequence[str],
+        *,
+        dimensions: int | None = None,
+        extra: dict[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: Any = ...,
+        batch_size: int | None = None,
+        concurrency: int | None = 4,
+    ) -> Embeddings:
+        return call(
+            self.model.embed(
+                texts,
+                dimensions=dimensions,
+                extra=extra,
+                headers=headers,
+                timeout=timeout,
+                batch_size=batch_size,
+                concurrency=concurrency,
+            )
+        )
 
-    def transcribe(self, *args: Any, **kwargs: Any) -> Transcript:
-        return call(self.model.transcribe(*args, **kwargs))
+    def image(
+        self,
+        prompt: str,
+        *,
+        images: Image | Sequence[Image] = (),
+        mask: Image | None = None,
+        size: str | None = None,
+        aspect_ratio: str | None = None,
+        quality: str | None = None,
+        n: int | None = None,
+        background: str | None = None,
+        format: str | None = None,
+        extra: dict[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: Any = ...,
+    ) -> Images:
+        return call(
+            self.model.image(
+                prompt,
+                images=images,
+                mask=mask,
+                size=size,
+                aspect_ratio=aspect_ratio,
+                quality=quality,
+                n=n,
+                background=background,
+                format=format,
+                extra=extra,
+                headers=headers,
+                timeout=timeout,
+            )
+        )
 
-    def speak(self, *args: Any, **kwargs: Any) -> Any:
-        return call(self.model.speak(*args, **kwargs))
+    def transcribe(
+        self,
+        audio: Audio,
+        *,
+        language: str | None = None,
+        prompt: str | None = None,
+        detailed: bool = False,
+        extra: dict[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: Any = ...,
+    ) -> Transcript:
+        return call(
+            self.model.transcribe(
+                audio,
+                language=language,
+                prompt=prompt,
+                detailed=detailed,
+                extra=extra,
+                headers=headers,
+                timeout=timeout,
+            )
+        )
 
-    def request(self, *args: Any, **kwargs: Any) -> Any:
+    def speak(
+        self,
+        text: str,
+        *,
+        voice: str,
+        format: str | None = None,
+        instructions: str | None = None,
+        speed: float | None = None,
+        extra: dict[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
+        timeout: Any = ...,
+    ) -> Audio:
+        return call(
+            self.model.speak(
+                text,
+                voice=voice,
+                format=format,
+                instructions=instructions,
+                speed=speed,
+                extra=extra,
+                headers=headers,
+                timeout=timeout,
+            )
+        )
+
+    def request(
+        self,
+        prompt: Prompt,
+        *,
+        output: Any = None,
+        stream: bool = False,
+        **options: Unpack[Options],
+    ) -> Request:
         """`Model.request` (no I/O)."""
-        return self.model.request(*args, **kwargs)
+        return self.model.request(prompt, output=output, stream=stream, **options)
 
-    def with_options(self, **changes: Any) -> SyncModel:
+    def with_options(self, **changes: Unpack[Options]) -> SyncModel:
         return SyncModel(self.model.with_options(**changes))
 
     def close(self) -> None:
@@ -143,6 +282,11 @@ class SyncModel:
         call(self.model.aclose())
 
     def __enter__(self) -> Self:
+        if not self.model.owns_provider:
+            raise TypeError(
+                "this SyncModel does not own its Provider; "
+                "use 'with sync.connect(\"vendor:model\"):' or close the Provider yourself"
+            )
         return self
 
     def __exit__(
@@ -214,7 +358,9 @@ def wrap(model: Model) -> SyncModel:
     return SyncModel(model)
 
 
-def connect(spec: str, *, settings: Any = None, **defaults: Any) -> SyncModel:
+def connect(
+    spec: str, *, settings: Mapping[str, Any] | None = None, **defaults: Unpack[Options]
+) -> SyncModel:
     """`stario_aiwire.connect`, blocking: the provider is built on the library's loop.
 
     `settings` are the keyword arguments of the vendor's provider function,

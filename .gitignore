@@ -5,4 +5,5 @@ build/
 dist/
 .pytest_cache/
 .ruff_cache/
+.hypothesis/
 benchmarks/.venv/

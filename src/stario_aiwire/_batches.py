@@ -51,6 +51,7 @@ from stario_aiwire._provider import (
     MAX_EVENT_BYTES,
     Provider,
     _apply_output,
+    _decode_error_body,
     _json,
     _parse,
 )
@@ -129,7 +130,7 @@ class BatchResult:
 class Batches:
     """Batch jobs on one provider: `create`, `get`, `wait`, `cancel`, `results`.
 
-    A vendor this library has no batch wire for raises `AIWireError` here.
+    A vendor this library has no batch wire for raises `UnsupportedError` here.
     """
 
     def __init__(self, provider: Provider) -> None:
@@ -315,12 +316,13 @@ class _Wire:
         provider = self.provider
         async with provider.client.stream("GET", path, timeout=provider.stream_timeout) as response:
             if response.status_code >= 400:
-                raw = await response.body()
-                try:
-                    data: Any = json_loads(raw)
-                except (ValueError, RecursionError):
-                    data = raw.decode("utf-8", "replace")
-                raise self.adapter.error(response.status_code, data, response.headers)
+                data = _decode_error_body(await response.body())
+                err = self.adapter.error(response.status_code, data, response.headers)
+                if not err.method:
+                    err.method = "GET"
+                if not err.path:
+                    err.path = path
+                raise err
             async for line in response.iter_lines(max_line_length=MAX_EVENT_BYTES):
                 if line.strip():
                     yield json_loads(line)

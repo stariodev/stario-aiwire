@@ -361,6 +361,10 @@ def _compile(tp: Any, seen: tuple[Any, ...], path: str = "") -> Loader:
             raise _fail(path, f"a value of {tp!r}", v)
 
         return load_union
+    if tp in (list, set, frozenset, tuple) or (
+        origin in (list, set, frozenset, tuple) and not get_args(tp)
+    ):
+        raise TypeError(f"{tp!r}: name the item type, as in list[str]")
     if origin in (list, set, frozenset, tuple):
         container = origin
         item = _compile(get_args(tp)[0], seen, path + "[]")

@@ -14,6 +14,7 @@ from typing import Any, Literal, NotRequired, TypedDict, Unpack
 
 from stario_aiwire._errors import AIWireError
 from stario_aiwire._provider import Middleware, Model, Options, Provider, check_options
+from stario_aiwire.vendors.anthropic import API_VERSION as ANTHROPIC_VERSION
 from stario_aiwire.vendors.anthropic import AnthropicAdapter
 from stario_aiwire.vendors.chat import ChatAdapter
 from stario_aiwire.vendors.gemini import GeminiAdapter
@@ -75,6 +76,7 @@ def anthropic(
     *,
     base_url: str | None = None,
     betas: Sequence[str] = (),
+    anthropic_version: str = ANTHROPIC_VERSION,
     **settings: Unpack[Settings],
 ) -> Provider:
     """Anthropic (Claude). Key: `ANTHROPIC_API_KEY`, or `ANTHROPIC_AUTH_TOKEN` as a bearer token.
@@ -88,7 +90,7 @@ def anthropic(
             api_key, bearer = token, True
     key = _key(api_key, "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")
     return Provider(
-        AnthropicAdapter(betas=betas, bearer=bearer),
+        AnthropicAdapter(betas=betas, bearer=bearer, anthropic_version=anthropic_version),
         base_url=base_url or os.environ.get("ANTHROPIC_BASE_URL") or "https://api.anthropic.com",
         api_key=key,
         **settings,

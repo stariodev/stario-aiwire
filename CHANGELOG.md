@@ -1,6 +1,61 @@
 # Changelog
 
-## 0.3.0 (unreleased)
+## 0.4.0
+
+Wire correctness, agent ergonomics, sub-agents recipe, and property-based tests:
+
+- **Wire and retry fixes:**
+  - OpenAI Responses `_Stream` keeps the authoritative `response.output` when complete,
+    separates summary and raw thinking deltas, and strips `vendor`/`raw` on synthetic
+    partial parts from cut streams.
+  - Anthropic `_Stream` appends `signature_delta` parts and ignores empty signatures.
+  - `anthropic()`, `azure_anthropic()`, and `AnthropicAdapter` accept `anthropic_version=`.
+  - `count_request(call, extra=None)` merges `extra` across Anthropic, OpenAI, Bedrock,
+    Gemini, and Vertex (`VertexAnthropicAdapter` merges `extra` after its default
+    `anthropic_version`).
+  - `retrying(..., body_retry_after=True)` reads non-bool numeric `retry_after` from
+    Databricks 429 JSON bodies when no `Retry-After` header is set; `parse_retry_after`
+    ignores non-finite values (`nan`, `inf`).
+  - `DatabricksChatAdapter` rejects `Audio` parts and preserves own `Thinking.raw` on
+    tool-only turns.
+  - `fallback.worth_another` keeps HTTP 408 and 409 retryable and stops on
+    `BadRequestError` / `AuthenticationError` when `status is None`.
+  - `_from_function` forwards `strict=` to `schema_of`.
+  - `Stream._keep_partial` strips cancelled `Text` parts to plain `Text(part.text)`.
+  - `Model._merged`, `Model._build`, `Model._own`, `Model._endpoint`, and
+    `Provider.model` normalize `headers` keys to lowercase so mixed-case headers merge
+    without duplicates.
+  - `loader_of` rejects bare `list`, `set`, `frozenset`, and `tuple` with `TypeError`.
+  - `@ai.tool` serializes `dataclass` return values with `dataclasses.asdict`.
+- **Errors and developer ergonomics:**
+  - `APIError` carries optional `model`, `method`, and `path` fields and includes them
+    in `__str__` (populated on `Provider.send`, `Stream._error`, `Stream._read`, and
+    batch result file downloads).
+  - `check_options` detects provider settings (derived from `Settings` plus factory
+    keywords, including `name`) and points callers to the provider factory or `settings={...}`.
+  - `_check_tool_choice` rejects `tool_choice="any"` (suggests `"required"`) and
+    unknown tool names with `difflib` suggestions in both `Model._build` and `Model.count_tokens`.
+  - `Model.__aenter__` and `SyncModel.__enter__` raise `TypeError` when the model does
+    not own its provider; `Model.with_options` returns `owns_provider=False`.
+  - `ai.schema_of` is exported publicly at the package root.
+  - `SyncModel` methods are fully typed to match `Model`, including `SyncModel.batch`.
+  - Deduplicated HTTP error-body decoding (`_decode_error_body`) and the `Stream._read` loop.
+- **Docs, examples, and skills:**
+  - Added `examples/subagents.py` (offline-runnable `SubAgents` recipe with per-session
+    locks and task cleanup) and `skills/stario-aiwire/references/subagents.md`.
+  - Updated `skills/stario-aiwire/` for 0.4.0.
+  - Removed obsolete design notes (`docs/api-audit.md`, `docs/persona-review.md`,
+    `docs/comparison.md`) and updated `README.md`, `docs/design.md`, and
+    `examples/agent_today.py`.
+- **Tests:**
+  - Added Hypothesis as a dev-only dependency with deterministic CI-safe profiles and
+    `tests/test_properties.py` (lossless store round-trips, `pending_calls`, strict
+    schema laws and loader safety, immutable merge, case-insensitive headers, WAV header
+    invariants, `prices.cost` / stateful `Tally` machine, AWS `event_stream` and SSE
+    byte-boundary independence, `mcp._unique`, `parse_arguments`, `parse_retry_after`).
+  - Added `tests/test_audit_fixes.py` covering every wire, DX, parity, and sub-agent fix.
+
+## 0.3.0
 
 Renamed from stario-muse to stario-aiwire (import `stario_aiwire`; the base
 error is `AIWireError`; env vars `AIWIRE_LIVE`, `AIWIRE_FUZZ`).

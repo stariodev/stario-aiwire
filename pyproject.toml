@@ -1,6 +1,6 @@
 [project]
 name = "stario-aiwire"
-version = "0.3.0"
+version = "0.4.0"
 description = "The AI vendors' REST APIs (Anthropic, OpenAI, Gemini, OpenAI-compatible hosts, Azure, Bedrock, Vertex, Databricks) on Stario's HTTP/2 client: small, fast, async."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -47,6 +47,7 @@ stario_aiwire = ["py.typed"]
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.177.3",
     "pyrefly>=1.4",
     "pytest>=8.4.1",
     "pytest-asyncio>=1.3.0",

@@ -2,7 +2,8 @@
 
 - Requests go out with `store: false` and `include:
   ["reasoning.encrypted_content"]`: the conversation lives in the app. An
-  `extra` that replaces `include` keeps the encrypted reasoning in it.
+  `extra` that replaces `include` overrides it; keep
+  `reasoning.encrypted_content` in your list if you replay reasoning.
 - Every output item comes back as a part with `vendor="openai"` and `raw=`
   the item (message, function call, reasoning with its encrypted content,
   image generation call, server tool items); on the next turn each goes back
@@ -12,7 +13,7 @@
 - The Responses API has no stop sequences and takes no audio input: both
   raise before a request (`openai(api="chat")` has them).
 - `cache=True` is a no-op: OpenAI caches prompts on its own.
-- A tool result's `is_error` has no field: the result's text says so.
+- A tool result's `is_error` has no field: put error phrasing in the result text.
 - An image another vendor made in an assistant turn has no input item, and
   is not sent.
 - Embeddings (`POST /v1/embeddings`) arrive as base64 float32 and become
@@ -44,7 +45,7 @@ from stario_aiwire._parts import (
     ToolResult,
     VendorBlock,
 )
-from stario_aiwire._request import Request
+from stario_aiwire._request import Request, merge
 from stario_aiwire._results import (
     Embeddings,
     Event,
@@ -160,9 +161,11 @@ class ResponsesAdapter(Adapter):
 
     # -- tokens and models -------------------------------------------------------------
 
-    def count_request(self, call: Call) -> Request:
+    def count_request(self, call: Call, extra: dict[str, Any] | None = None) -> Request:
         body = self.chat_request(call).body
         keep = {k: body[k] for k in _COUNT_KEYS if k in body}
+        if extra:
+            merge(keep, extra)
         return Request("POST", "/responses/input_tokens", keep)
 
     def token_count(self, data: Any) -> TokenCount:
@@ -481,7 +484,9 @@ def _extension(media_type: str) -> str:
 # -- reply --------------------------------------------------------------------------
 
 
-def _part(item: dict[str, Any]) -> Any:
+def _part(item: dict[str, Any], *, raw_state: bool = True) -> Any:
+    vendor = VENDOR if raw_state else ""
+    raw = item if raw_state else None
     kind = item.get("type")
     if kind == "message":
         texts: list[str] = []
@@ -491,11 +496,11 @@ def _part(item: dict[str, Any]) -> Any:
                 texts.append(c.get("text") or "")
             elif ctype == "refusal":
                 texts.append(c.get("refusal") or "")
-        return Text("".join(texts), VENDOR, item)
+        return Text("".join(texts), vendor, raw)
     if kind == "function_call":
         arguments, invalid = parse_arguments(item.get("arguments") or "")
         return ToolCall(
-            item.get("call_id") or "", item.get("name") or "", arguments, invalid, VENDOR, item
+            item.get("call_id") or "", item.get("name") or "", arguments, invalid, vendor, raw
         )
     if kind == "reasoning":
         pieces = [s.get("text") or "" for s in item.get("summary") or ()]
@@ -505,7 +510,7 @@ def _part(item: dict[str, Any]) -> Any:
                 for c in item.get("content") or ()
                 if c.get("type") == "reasoning_text"
             ]
-        return Thinking("".join(pieces), VENDOR, item)
+        return Thinking("".join(pieces), vendor, raw)
     if kind == "image_generation_call" and item.get("result"):
         return Image(
             base64=item["result"],
@@ -522,8 +527,13 @@ def _refused(item: dict[str, Any]) -> bool:
     )
 
 
-def _reply(data: Any, output: Sequence[dict[str, Any]]) -> Reply:
-    parts = tuple(map(_part, output))
+def _reply(data: Any, output: Sequence[dict[str, Any]], synthetic: set[int] | None = None) -> Reply:
+    if synthetic:
+        parts = tuple(
+            _part(item, raw_state=pos not in synthetic) for pos, item in enumerate(output)
+        )
+    else:
+        parts = tuple(map(_part, output))
     status = data.get("status") or ""
     reason = (data.get("incomplete_details") or {}).get("reason") or ""
     if any(map(_refused, output)):
@@ -573,21 +583,48 @@ class _Stream:
     """Collects finished output items (`response.output_item.done`, whole and
     authoritative); `response.completed` gives the response, usage and status."""
 
-    __slots__ = ("done", "error", "items", "response")
+    __slots__ = (
+        "done",
+        "error",
+        "items",
+        "raw_thinks",
+        "refusals",
+        "response",
+        "summary_thinks",
+        "texts",
+    )
 
     def __init__(self, error: Any) -> None:
         self.error = error  # the adapter's: an error event names the host
         self.items: dict[int, dict[str, Any]] = {}
+        self.texts: dict[int, list[str]] = {}
+        self.refusals: dict[int, list[str]] = {}
+        self.summary_thinks: dict[int, list[str]] = {}
+        self.raw_thinks: dict[int, list[str]] = {}
         self.response: dict[str, Any] = {}
         self.done = False
 
     def feed(self, event: str, data: Any, out: list[Event]) -> None:
         kind = data.get("type") or event
-        if kind in ("response.output_text.delta", "response.refusal.delta"):
-            out.append(TextDelta(data.get("delta") or ""))
+        if kind == "response.output_text.delta":
+            piece = data.get("delta") or ""
+            self.texts.setdefault(data.get("output_index", 0), []).append(piece)
+            out.append(TextDelta(piece))
             return
-        if kind in ("response.reasoning_summary_text.delta", "response.reasoning_text.delta"):
-            out.append(ThinkingDelta(data.get("delta") or ""))
+        if kind == "response.refusal.delta":
+            piece = data.get("delta") or ""
+            self.refusals.setdefault(data.get("output_index", 0), []).append(piece)
+            out.append(TextDelta(piece))
+            return
+        if kind == "response.reasoning_summary_text.delta":
+            piece = data.get("delta") or ""
+            self.summary_thinks.setdefault(data.get("output_index", 0), []).append(piece)
+            out.append(ThinkingDelta(piece))
+            return
+        if kind == "response.reasoning_text.delta":
+            piece = data.get("delta") or ""
+            self.raw_thinks.setdefault(data.get("output_index", 0), []).append(piece)
+            out.append(ThinkingDelta(piece))
             return
         if kind == "response.function_call_arguments.delta":
             out.append(ToolCallDelta(data.get("output_index", 0), "", "", data.get("delta") or ""))
@@ -619,8 +656,46 @@ class _Stream:
         out.append(VendorEvent(kind, data))
 
     def finish(self) -> Reply:
-        output = [self.items[i] for i in sorted(self.items)] or list(
-            self.response.get("output") or ()
-        )
+        completed_output = self.response.get("output") or ()
+        synthetic: set[int] = set()
+        if self.done and completed_output and len(self.items) < len(completed_output):
+            output = list(completed_output)
+        else:
+            indexes = sorted(
+                self.items.keys()
+                | self.texts.keys()
+                | self.refusals.keys()
+                | self.summary_thinks.keys()
+                | self.raw_thinks.keys()
+            )
+            if indexes:
+                output = []
+                for i in indexes:
+                    if i in self.items:
+                        output.append(self.items[i])
+                    elif i in self.texts or i in self.refusals:
+                        synthetic.add(len(output))
+                        content: list[dict[str, Any]] = []
+                        if self.texts.get(i):
+                            content.append({"type": "output_text", "text": "".join(self.texts[i])})
+                        if self.refusals.get(i):
+                            content.append(
+                                {"type": "refusal", "refusal": "".join(self.refusals[i])}
+                            )
+                        output.append({"type": "message", "role": "assistant", "content": content})
+                    elif i in self.summary_thinks or i in self.raw_thinks:
+                        synthetic.add(len(output))
+                        item: dict[str, Any] = {"type": "reasoning"}
+                        if self.summary_thinks.get(i):
+                            item["summary"] = [
+                                {"type": "summary_text", "text": "".join(self.summary_thinks[i])}
+                            ]
+                        if self.raw_thinks.get(i):
+                            item["content"] = [
+                                {"type": "reasoning_text", "text": "".join(self.raw_thinks[i])}
+                            ]
+                        output.append(item)
+            else:
+                output = list(completed_output)
         raw = {**self.response, "output": output}
-        return _reply(raw, output)
+        return _reply(raw, output, synthetic)

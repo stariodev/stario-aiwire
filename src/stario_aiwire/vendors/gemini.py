@@ -50,7 +50,7 @@ from stario_aiwire._parts import (
     ToolResult,
     VendorBlock,
 )
-from stario_aiwire._request import Request
+from stario_aiwire._request import Request, merge
 from stario_aiwire._results import (
     Embeddings,
     Event,
@@ -115,8 +115,10 @@ class GeminiAdapter(Adapter):
 
     # -- tokens, embeddings, models ----------------------------------------------------
 
-    def count_request(self, call: Call) -> Request:
+    def count_request(self, call: Call, extra: dict[str, Any] | None = None) -> Request:
         inner = {"model": _resource(call.model), **_body(call)}
+        if extra:
+            merge(inner, extra)
         return Request("POST", _path(call.model, "countTokens"), {"generateContentRequest": inner})
 
     def token_count(self, data: Any) -> TokenCount:

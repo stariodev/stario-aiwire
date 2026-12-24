@@ -28,7 +28,7 @@ from collections.abc import Sequence
 from typing import Any
 from urllib.parse import quote
 
-from stario_aiwire._request import Request
+from stario_aiwire._request import Request, merge
 from stario_aiwire._results import Embeddings, ModelInfo
 from stario_aiwire.vendors._base import Call, ImageCall, SpeechCall
 from stario_aiwire.vendors.anthropic import AnthropicAdapter
@@ -84,10 +84,15 @@ class VertexAnthropicAdapter(AnthropicAdapter):
         path = f"{self.prefix}/{quote(call.model, safe='@')}:{method}"
         return Request("POST", path, body, stream=call.stream)
 
-    def count_request(self, call: Call) -> Request:
+    def count_request(self, call: Call, extra: dict[str, Any] | None = None) -> Request:
         # The base builds it from this class's chat body, which has no model.
-        body = {"model": call.model, **super().count_request(call).body}
-        body["anthropic_version"] = self.anthropic_version
+        body = {
+            "model": call.model,
+            "anthropic_version": self.anthropic_version,
+            **super().count_request(call).body,
+        }
+        if extra:
+            merge(body, extra)
         return Request("POST", f"{self.prefix}/count-tokens:rawPredict", body)
 
     def models_request(self, cursor: str | None) -> Request:
@@ -124,8 +129,10 @@ class VertexGeminiAdapter(GeminiAdapter):
     def speech_request(self, call: SpeechCall) -> Request:
         return self._moved(super().speech_request(call))
 
-    def count_request(self, call: Call) -> Request:
+    def count_request(self, call: Call, extra: dict[str, Any] | None = None) -> Request:
         body = super().chat_request(call).body
+        if extra:
+            merge(body, extra)
         return Request("POST", f"{self.prefix}/{_name(call.model)}:countTokens", body)
 
     def embed_request(self, model: str, texts: Sequence[str], dimensions: int | None) -> Request:
