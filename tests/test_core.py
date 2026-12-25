@@ -279,11 +279,14 @@ async def test_providers_share_one_tls_context() -> None:
 
 
 def test_import_is_lazy_and_light() -> None:
+    forbidden = {"stario.http.server", "mimetypes", "random", "wave"}
+    if sys.version_info < (3, 15):  # Python 3.15 loads pathlib during imports
+        forbidden.add("pathlib")
     code = (
         "import sys, stario_aiwire as m;"
         "assert 'stario.http.client' not in sys.modules;"
         "m.anthropic('k'); m.Image;"
-        "bad = {'stario.http.server', 'pathlib', 'mimetypes', 'random', 'wave'} & set(sys.modules);"
+        f"bad = {forbidden!r} & set(sys.modules);"
         "print(sorted(bad) or 'ok')"
     )
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
