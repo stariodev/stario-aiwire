@@ -15,8 +15,6 @@ properties, no defaults), and `model_validate` loads the answer.
 Both directions are compiled once per type and cached.
 """
 
-from __future__ import annotations
-
 import dataclasses
 import datetime
 import enum
@@ -109,11 +107,7 @@ def _schema(tp: Any, strict: bool) -> Schema:
     return _build(tp, strict, ())
 
 
-_WRAPPERS = frozenset(
-    {typing.NotRequired, typing.Required, typing.ReadOnly}
-    if hasattr(typing, "ReadOnly")
-    else {typing.NotRequired, typing.Required}
-)
+_WRAPPERS = frozenset({typing.NotRequired, typing.Required, typing.ReadOnly})
 
 
 def _unwrap(tp: Any) -> Any:
@@ -233,7 +227,7 @@ def _fields(tp: type, hints: dict[str, Any]) -> dict[str, tuple[Any, bool]]:
     out: dict[str, tuple[Any, bool]] = {}
     for name, hint in hints.items():
         origin = get_origin(hint)
-        if origin is typing.ReadOnly if hasattr(typing, "ReadOnly") else False:
+        if origin is typing.ReadOnly:
             hint = get_args(hint)[0]
             origin = get_origin(hint)
         is_optional = (name in optional or origin is typing.NotRequired) and (

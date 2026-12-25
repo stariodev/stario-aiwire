@@ -30,8 +30,6 @@ Behaviors:
 - No token counting: the base raises.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from typing import Any
 

@@ -33,8 +33,6 @@ elicitation or roots: server requests for them get JSON-RPC error -32601.
 Nothing here loads until `stario_aiwire.mcp` is imported.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import inspect
@@ -672,7 +670,7 @@ def _json_text(value: Any) -> str:
     """`value` as JSON text; its repr when JSON cannot write it (NaN, too deep)."""
     try:
         return json_dumps(value)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return repr(value)
 
 
@@ -750,7 +748,7 @@ class _HTTP(_Channel):
             elif kind.startswith("application/json"):
                 try:
                     data = json_loads(await response.body())
-                except (ValueError, RecursionError):
+                except ValueError, RecursionError:
                     raise MCPError(
                         "the server sent an answer that is not JSON", method=method
                     ) from None
@@ -790,7 +788,7 @@ class _HTTP(_Channel):
             )
         try:
             data = json_loads(body)
-        except (ValueError, RecursionError):
+        except ValueError, RecursionError:
             data = None
         error = data.get("error") if isinstance(data, dict) else None
         if isinstance(error, dict) and error.get("message"):
@@ -839,7 +837,7 @@ class _HTTP(_Channel):
                     continue  # a priming event, or one that is not JSON-RPC
                 try:
                     message = json_loads(data)
-                except (ValueError, RecursionError):
+                except ValueError, RecursionError:
                     raise MCPError("the server sent an event that is not JSON") from None
                 self._deliver(message, rid)
                 if answer.done():
@@ -953,7 +951,7 @@ class _Stdio(_Channel):
                     continue
                 try:
                     message = json_loads(line)
-                except (ValueError, RecursionError):
+                except ValueError, RecursionError:
                     continue  # a line that is not a message (a banner): skipped
                 self.deliver(message)
         except Exception as exc:  # whatever stops the reader fails the waiting requests

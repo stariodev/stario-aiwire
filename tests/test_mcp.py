@@ -1,8 +1,6 @@
 """The MCP client: Streamable HTTP against a fake server (a Stario app in
 memory), stdio against a small Python script, and tools in `model.run`."""
 
-from __future__ import annotations
-
 import asyncio
 import base64
 import os

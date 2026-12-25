@@ -1,7 +1,5 @@
 """Schemas and tools."""
 
-from __future__ import annotations
-
 import asyncio
 import datetime
 import enum

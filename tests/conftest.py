@@ -1,8 +1,6 @@
 """The `canned` fixture: `stario_aiwire.testing.Canned`, a vendor that records
 each request and plays the next answer."""
 
-from __future__ import annotations
-
 import os
 
 import pytest

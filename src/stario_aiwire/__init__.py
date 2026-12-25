@@ -13,12 +13,10 @@ Names load on first use (PEP 562): `import stario_aiwire` costs almost
 nothing, and a process pays for what it calls.
 """
 
-from __future__ import annotations
-
 from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 if TYPE_CHECKING:
     from stario_aiwire._batches import Batch, BatchCounts, Batches, BatchResult

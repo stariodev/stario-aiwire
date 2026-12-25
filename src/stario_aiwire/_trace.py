@@ -17,8 +17,6 @@ A span covers one call: from the request to the last byte of the reply
 No prompt or answer text goes on a span.
 """
 
-from __future__ import annotations
-
 from typing import Any
 
 try:  # only for the enums; a tracer that is not OpenTelemetry's works without them

@@ -15,8 +15,6 @@ keeps `vendor="anthropic"` and goes back exactly to Claude anywhere.
 - Errors: `{"message": ...}`, the kind in the `x-amzn-errortype` header.
 """
 
-from __future__ import annotations
-
 import struct
 from collections.abc import AsyncIterator, Sequence
 from typing import Any

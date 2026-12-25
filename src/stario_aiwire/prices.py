@@ -36,8 +36,6 @@ How a cost is counted:
 Loading this module costs nothing until you import it.
 """
 
-from __future__ import annotations
-
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace

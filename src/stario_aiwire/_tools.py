@@ -16,8 +16,6 @@ from `Annotated[str, "..."]`. A parameter may be any type `_schema`
 supports, so a dataclass argument arrives as that dataclass.
 """
 
-from __future__ import annotations
-
 import asyncio
 import inspect
 import re

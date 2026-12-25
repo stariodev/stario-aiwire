@@ -1,7 +1,5 @@
 """The OpenAI Responses adapter and OpenAI's REST shapes (images, audio, embeddings)."""
 
-from __future__ import annotations
-
 import base64
 from array import array
 from typing import Any, TypedDict

@@ -10,8 +10,6 @@ chain for Databricks. Your own `middleware` and
 `attempt_middleware` run first; the credential layer runs after them.
 """
 
-from __future__ import annotations
-
 import os
 from collections.abc import Callable, Sequence
 from typing import Any, Literal, Unpack

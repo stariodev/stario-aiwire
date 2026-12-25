@@ -1,7 +1,5 @@
 """Cloud hosts: Azure OpenAI, Claude in Foundry, Bedrock, Vertex AI, and `stario_aiwire.auth`."""
 
-from __future__ import annotations
-
 import asyncio
 import base64
 import shutil

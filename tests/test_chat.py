@@ -1,7 +1,5 @@
 """The Chat Completions adapter: OpenAI `api="chat"` and every host that copies it."""
 
-from __future__ import annotations
-
 import base64
 from dataclasses import dataclass
 

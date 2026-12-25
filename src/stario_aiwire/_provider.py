@@ -8,15 +8,14 @@ Every call goes through a `Request`, a plain value: `model.request(...)`
 builds one, and `generate`, `stream` and `Provider.send` send one.
 """
 
-from __future__ import annotations
-
 import asyncio
 import inspect
+import threading
 from collections import deque
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Self, TypedDict, Unpack, cast
+from typing import TYPE_CHECKING, Any, Self, TypedDict, Unpack, cast, overload
 
 from stario.http.client import Client, ConnectError, Transport, tls_context
 from stario.json import dumps as json_dumps
@@ -157,15 +156,16 @@ type UsageHook = Callable[[str, Usage], Awaitable[None] | None]
 # -- the provider -------------------------------------------------------------------
 
 _TLS: list[Any] = []
+_TLS_LOCK = threading.Lock()
 
 
 def _shared_tls() -> Any:
     """One TLS context for the process: each holds a copy of the system trust
     store (about 0.75 MB), and every provider can share one."""
     if not _TLS:
-        context = tls_context()
-        if not _TLS:
-            _TLS.append(context)
+        with _TLS_LOCK:
+            if not _TLS:
+                _TLS.append(tls_context())
     return _TLS[0]
 
 
@@ -292,7 +292,7 @@ class Provider:
         return response
 
     @property
-    def batches(self) -> Batches:
+    def batches(self) -> "Batches":  # noqa: UP037 - lazy TYPE_CHECKING import
         """Batch jobs on this vendor (about half the price, answered within 24 hours):
         `create`, `get`, `wait`, `cancel`, `results`. Raises `UnsupportedError` for a
         vendor with no batch API."""
@@ -370,14 +370,14 @@ def _lower_headers(headers: Mapping[str, str]) -> dict[str, str]:
 def _decode_error_body(raw: bytes) -> Any:
     try:
         return json_loads(raw)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return raw.decode("utf-8", "replace")
 
 
 def _body(response: Any) -> Any:
     try:
         return response.json()
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         return response.text  # a property on Stario's Response
 
 
@@ -469,9 +469,19 @@ class Model:
 
     # -- calls --------------------------------------------------------------------------
 
+    @overload
+    async def generate[T](
+        self, prompt: Prompt | Request, *, output: type[T], **options: Unpack[Options]
+    ) -> Reply[T]: ...
+
+    @overload
     async def generate(
         self, prompt: Prompt | Request, *, output: Any = None, **options: Unpack[Options]
-    ) -> Reply:
+    ) -> Reply[Any]: ...
+
+    async def generate(
+        self, prompt: Prompt | Request, *, output: Any = None, **options: Unpack[Options]
+    ) -> Reply[Any]:
         """One model turn. With `output=SomeType`, `reply.output` is a `SomeType`.
 
         `prompt` is a `str`, a `Message`, a list of them, or a `Request`.
@@ -551,11 +561,49 @@ class Model:
             return reply.output
         raise AssertionError("unreachable")
 
+    @overload
+    def stream[T](
+        self, prompt: Prompt | Request, *, output: type[T], **options: Unpack[Options]
+    ) -> Stream[T]: ...
+
+    @overload
     def stream(
         self, prompt: Prompt | Request, *, output: Any = None, **options: Unpack[Options]
-    ) -> Stream:
+    ) -> Stream[Any]: ...
+
+    def stream(
+        self, prompt: Prompt | Request, *, output: Any = None, **options: Unpack[Options]
+    ) -> Stream[Any]:
         """Stream one model turn: `async with model.stream(...) as s:`."""
         return Stream(self.provider, self._take(prompt, output, options, stream=True), self.name)
+
+    @overload
+    async def run[T](
+        self,
+        prompt: Prompt,
+        *,
+        tools: Sequence[ToolLike] | None = None,
+        max_steps: int = 10,
+        output: type[T],
+        on_step: Callable[[Reply[Any]], Awaitable[None] | None] | None = None,
+        concurrency: int | None = None,
+        on_tool_error: ToolErrorHook | None = None,
+        **options: Unpack[CallOptions],
+    ) -> Run[T]: ...
+
+    @overload
+    async def run(
+        self,
+        prompt: Prompt,
+        *,
+        tools: Sequence[ToolLike] | None = None,
+        max_steps: int = 10,
+        output: Any = None,
+        on_step: Callable[[Reply[Any]], Awaitable[None] | None] | None = None,
+        concurrency: int | None = None,
+        on_tool_error: ToolErrorHook | None = None,
+        **options: Unpack[CallOptions],
+    ) -> Run[Any]: ...
 
     async def run(
         self,
@@ -564,11 +612,11 @@ class Model:
         tools: Sequence[ToolLike] | None = None,
         max_steps: int = 10,
         output: Any = None,
-        on_step: Callable[[Reply], Awaitable[None] | None] | None = None,
+        on_step: Callable[[Reply[Any]], Awaitable[None] | None] | None = None,
         concurrency: int | None = None,
         on_tool_error: ToolErrorHook | None = None,
         **options: Unpack[CallOptions],
-    ) -> Run:
+    ) -> Run[Any]:
         """Call the model, run the tools it asks for, repeat until it answers.
 
         Stops after `max_steps` model calls (`run.stop` is then
@@ -588,7 +636,7 @@ class Model:
 
     async def batch(
         self, prompts: Mapping[str, Prompt], *, output: Any = None, **options: Unpack[Options]
-    ) -> Batch:
+    ) -> "Batch":  # noqa: UP037 - lazy TYPE_CHECKING import
         """Send many prompts as one batch job; each key comes back on its result.
         Read the answers with `provider.batches.results(batch, output=...)`."""
         items = {key: self.request(p, output=output, **options) for key, p in prompts.items()}
@@ -956,7 +1004,7 @@ def _apply_output(reply: Reply, output: Any) -> None:
     text = reply.text
     try:
         value = json_loads(text)
-    except (ValueError, RecursionError):
+    except ValueError, RecursionError:
         raise OutputError(f"the answer is not JSON: {text[:200]!r}", reply) from None
     try:
         reply.output = loader_of(output)(value)
@@ -972,7 +1020,7 @@ def _apply_output(reply: Reply, output: Any) -> None:
 # -- streams ---------------------------------------------------------------------------
 
 
-class Stream:
+class Stream[T = Any]:
     """One streamed model turn. Open it with `async with`.
 
     ```python
@@ -1063,31 +1111,44 @@ class Stream:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> None:
+        exit_exc = exc
         try:
-            await self._close_events(exc)
+            try:
+                await self._close_events(exc)
+            except BaseException as close_exc:
+                exit_exc = close_exc
+                raise
+            finally:
+                try:
+                    await self._block.__aexit__(exc_type, exc, tb)
+                except BaseException as block_exc:
+                    exit_exc = block_exc
+                    raise
+                finally:
+                    self._release()
         finally:
             try:
-                await self._block.__aexit__(exc_type, exc, tb)
+                if self._reply is None and self.response is not None:
+                    try:
+                        await self._keep_partial()
+                    except Exception:
+                        if exit_exc is None and not self._failed:
+                            raise
+                        # an error is on its way out, or the app has had it from the
+                        # reader: do not raise another behind it
             finally:
-                self._release()
-        try:
-            if self._reply is None and self.response is not None:
-                try:
-                    await self._keep_partial()
-                except Exception:
-                    if exc is None and not self._failed:
-                        raise
-                    # an error is on its way out, or the app has had it from the
-                    # reader: do not raise another behind it
-        finally:
-            span = self._span
-            if span is not None:
-                self._span = None
-                failed = exc is not None and not isinstance(exc, asyncio.CancelledError)
-                if failed and not (isinstance(exc, OutputError) and self._reply is not None):
-                    span.fail(exc)
-                else:
-                    span.finish(self._reply)
+                span = self._span
+                if span is not None:
+                    self._span = None
+                    failed = exit_exc is not None and not isinstance(
+                        exit_exc, asyncio.CancelledError
+                    )
+                    if failed and not (
+                        isinstance(exit_exc, OutputError) and self._reply is not None
+                    ):
+                        span.fail(exit_exc)
+                    else:
+                        span.finish(self._reply)
 
     async def _keep_partial(self) -> None:
         """The reply from what arrived before the app left the block."""
@@ -1206,17 +1267,17 @@ class Stream:
             if type(event) is TextDelta:
                 yield event.text
 
-    async def final(self) -> Reply:
+    async def final(self) -> Reply[T]:
         """Read what is left and return the whole reply."""
         async for _ in self:
             pass
         return self.reply
 
     @property
-    def reply(self) -> Reply:
+    def reply(self) -> Reply[T]:
         if self._reply is None:
             raise AIWireError("the stream is not finished: read it to the end, or await final()")
-        return self._reply
+        return cast(Reply[T], self._reply)
 
 
 def _attach_error_context(err: APIError, req: Request, model: str = "") -> APIError:
@@ -1289,7 +1350,7 @@ def retrying(max_retries: int, *, body_retry_after: bool = False) -> Middleware:
                     raw = await response.body()
                     try:
                         data = json_loads(raw)
-                    except (ValueError, RecursionError):
+                    except ValueError, RecursionError:
                         data = None
                     body_retry = data.get("retry_after") if isinstance(data, dict) else None
                     if isinstance(body_retry, int | float) and not isinstance(body_retry, bool):

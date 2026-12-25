@@ -17,8 +17,6 @@ is a JSON string; every other part is an object with a `type`. A key whose
 value is the part's default is left out.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from typing import Any
 

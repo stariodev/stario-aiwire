@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.5.0
+
+Requires Python 3.14+ and `stario>=6.0.0` (matching Stario 6.0 and `stario-create 6.0`):
+
+- **Breaking:** dropped Python 3.12 and 3.13 (`requires-python = ">=3.14"`,
+  `stario>=6.0.0`). Both GIL and free-threaded builds are supported (`3.14`,
+  `3.14t`, `3.15`, `3.15t`).
+- **Stario 6.0 compatibility:**
+  - Fixed `Stream.__aexit__` when `self._block.__aexit__` re-raises an enriched
+    `TimeoutError` on a timed-out stream: `s.reply` (`stop="cancelled"`), partial
+    usage reporting, and OpenTelemetry span closure now always run.
+  - Updated `test_mcp_answers_of_another_shape` for `stario 6.0`'s strict RFC 8259
+    JSON decoding (rejects `NaN` with `MCPError`).
+- **Free-threaded safety:**
+  - Guarded `_shared_tls()` initialization with a `threading.Lock()` to prevent
+    initialization races under free-threaded builds.
+- **Python 3.14 features:**
+  - PEP 696 generic result types: `Reply[T = Any]`, `Run[T = Any]`, `Stream[T = Any]`,
+    `FallbackStream[T = Any]`, and `SyncStream[T = Any]`, with `@overload` typing on
+    `generate`, `stream`, and `run` so `output=T` preserves static types.
+  - PEP 649 deferred annotations: removed `from __future__ import annotations` across
+    the library, tests, and examples so local classes work directly with `@ai.tool`,
+    `ai.schema_of`, and `model.extract`.
+  - Removed `hasattr(typing, "ReadOnly")` compatibility checks in `_schema.py`.
+- **CI:**
+  - Updated matrix to Python `3.14`, `3.14t`, `3.15`, and `3.15t`.
+
 ## 0.4.0
 
 Wire correctness, agent ergonomics, sub-agents recipe, and property-based tests:

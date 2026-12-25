@@ -1,12 +1,11 @@
 """Regression tests for wire bug fixes, DX guards, typed sync, and sub-agents recipe."""
 
-from __future__ import annotations
-
 import base64
 import inspect
 import subprocess
 import sys
 from dataclasses import dataclass
+from typing import Any
 
 import pytest
 from stario.json import loads
@@ -647,3 +646,102 @@ def test_parse_retry_after_ignores_non_finite_values() -> None:
     for bad in ("nan", "NaN", "inf", "-inf"):
         assert parse_retry_after({"retry-after": bad}) is None
         assert parse_retry_after({"retry-after-ms": bad}) is None
+
+
+# -- 16. Python 3.14+ and stario 6.0 regressions ---------------------------------------
+
+
+async def test_stream_timeout_preserves_partial_reply_and_closes_span() -> None:
+    from benchmarks.soak_server import build_app
+    from stario.http.client import AppTransport
+
+    class _Span:
+        def __init__(self) -> None:
+            self.attrs: dict[str, Any] = {}
+            self.ended = False
+            self.status: Any = None
+
+        def set_attribute(self, key: str, value: Any) -> None:
+            self.attrs[key] = value
+
+        def set_status(self, status: Any) -> None:
+            self.status = status
+
+        def record_exception(self, exc: BaseException) -> None:
+            self.attrs["exception"] = type(exc).__name__
+
+        def end(self) -> None:
+            self.ended = True
+
+    class _Tracer:
+        def __init__(self) -> None:
+            self.spans: list[_Span] = []
+
+        def start_span(
+            self, name: str, *, attributes: dict[str, Any] | None = None, kind: Any = None
+        ) -> _Span:
+            span = _Span()
+            if attributes:
+                span.attrs.update(attributes)
+            self.spans.append(span)
+            return span
+
+    seen_usage: list[ai.Usage] = []
+    tracer = _Tracer()
+    transport = AppTransport(build_app(), http2=True)
+    async with ai.anthropic(
+        "k",
+        base_url="https://soak.test",
+        transport=transport,
+        max_retries=0,
+        on_usage=lambda _m, u: seen_usage.append(u),
+        tracer=tracer,
+    ) as p:
+        model = p.model("claude-opus-5-5", max_tokens=100)
+
+        async def drain() -> None:
+            async with model.stream(
+                "hi", headers={"x-soak-body": "trickle:0.05"}, timeout=0.08
+            ) as stream:
+                holder.append(stream)
+                async for _ in stream:
+                    pass
+
+        holder: list[ai.Stream[Any]] = []
+        with pytest.raises(TimeoutError):
+            await drain()
+    await transport.aclose()
+    assert holder[0].reply.stop == "cancelled"
+    assert len(seen_usage) == 1
+    assert len(tracer.spans) == 1
+    assert tracer.spans[0].ended is True
+    assert tracer.spans[0].attrs["error.type"] == "TimeoutError"
+
+
+async def test_local_dataclass_works_with_pep649_and_generic_output() -> None:
+    @dataclass
+    class _LocalItem:
+        name: str
+        qty: int
+
+    @ai.tool
+    def local_tool(item: _LocalItem) -> _LocalItem:
+        return item
+
+    assert ai.schema_of(_LocalItem)["type"] == "object"
+    res = await local_tool.run(ai.ToolCall("c1", "local_tool", {"item": {"name": "nut", "qty": 4}}))
+    assert res.content == '{"name":"nut","qty":4}'
+
+    vendor = fake(
+        '{"name": "bolt", "qty": 2}',
+        '{"name": "washer", "qty": 8}',
+        '{"name": "pin", "qty": 1}',
+    )
+    async with vendor:
+        model = vendor.model("fake")
+        extracted: _LocalItem = await model.extract(_LocalItem, "give one")
+        reply: ai.Reply[_LocalItem] = await model.generate("give one", output=_LocalItem)
+        run: ai.Run[_LocalItem] = await model.run("give one", output=_LocalItem)
+    assert extracted == _LocalItem(name="bolt", qty=2)
+    assert reply.output == _LocalItem(name="washer", qty=8)
+    assert run.output == _LocalItem(name="pin", qty=1)

@@ -5,8 +5,6 @@ certificate. Memory is judged by the full soak over TLS (docs/soak.md); here
 the checks are outcomes, hangs, tasks, semaphore permits and fds.
 """
 
-from __future__ import annotations
-
 import asyncio
 import dataclasses
 import gc

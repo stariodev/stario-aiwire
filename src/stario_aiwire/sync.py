@@ -18,14 +18,12 @@ once. Do not call these from inside that loop (an `async def` running on
 it): use the async API there.
 """
 
-from __future__ import annotations
-
 import asyncio
 import os
 import threading
 from collections.abc import Awaitable, Callable, Coroutine, Iterator, Mapping, Sequence
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Self, Unpack
+from typing import TYPE_CHECKING, Any, Self, Unpack, overload
 
 from stario_aiwire._parts import Audio, Image, Prompt
 from stario_aiwire._provider import CallOptions, Model, Options, Stream
@@ -105,9 +103,19 @@ class SyncModel:
     def __init__(self, model: Model) -> None:
         self.model = model
 
+    @overload
+    def generate[T](
+        self, prompt: Prompt | Request, *, output: type[T], **options: Unpack[Options]
+    ) -> Reply[T]: ...
+
+    @overload
     def generate(
         self, prompt: Prompt | Request, *, output: Any = None, **options: Unpack[Options]
-    ) -> Reply:
+    ) -> Reply[Any]: ...
+
+    def generate(
+        self, prompt: Prompt | Request, *, output: Any = None, **options: Unpack[Options]
+    ) -> Reply[Any]:
         """`Model.generate`, blocking."""
         return call(self.model.generate(prompt, output=output, **options))
 
@@ -117,6 +125,21 @@ class SyncModel:
         """`Model.extract`, blocking."""
         return call(self.model.extract(output, prompt, retries=retries, **options))
 
+    @overload
+    def run[T](
+        self,
+        prompt: Prompt,
+        *,
+        tools: Sequence[ToolLike] | None = None,
+        max_steps: int = 10,
+        output: type[T],
+        on_step: Callable[[Reply[Any]], Awaitable[None] | None] | None = None,
+        concurrency: int | None = None,
+        on_tool_error: ToolErrorHook | None = None,
+        **options: Unpack[CallOptions],
+    ) -> Run[T]: ...
+
+    @overload
     def run(
         self,
         prompt: Prompt,
@@ -124,11 +147,24 @@ class SyncModel:
         tools: Sequence[ToolLike] | None = None,
         max_steps: int = 10,
         output: Any = None,
-        on_step: Callable[[Reply], Awaitable[None] | None] | None = None,
+        on_step: Callable[[Reply[Any]], Awaitable[None] | None] | None = None,
         concurrency: int | None = None,
         on_tool_error: ToolErrorHook | None = None,
         **options: Unpack[CallOptions],
-    ) -> Run:
+    ) -> Run[Any]: ...
+
+    def run(
+        self,
+        prompt: Prompt,
+        *,
+        tools: Sequence[ToolLike] | None = None,
+        max_steps: int = 10,
+        output: Any = None,
+        on_step: Callable[[Reply[Any]], Awaitable[None] | None] | None = None,
+        concurrency: int | None = None,
+        on_tool_error: ToolErrorHook | None = None,
+        **options: Unpack[CallOptions],
+    ) -> Run[Any]:
         """`Model.run`, blocking. Tools may be sync or async functions; async
         ones run on the library's loop."""
         return call(
@@ -144,15 +180,25 @@ class SyncModel:
             )
         )
 
+    @overload
+    def stream[T](
+        self, prompt: Prompt | Request, *, output: type[T], **options: Unpack[Options]
+    ) -> SyncStream[T]: ...
+
+    @overload
     def stream(
         self, prompt: Prompt | Request, *, output: Any = None, **options: Unpack[Options]
-    ) -> SyncStream:
+    ) -> SyncStream[Any]: ...
+
+    def stream(
+        self, prompt: Prompt | Request, *, output: Any = None, **options: Unpack[Options]
+    ) -> SyncStream[Any]:
         """`Model.stream`, blocking: `with model.stream(...) as s:`."""
         return SyncStream(self.model.stream(prompt, output=output, **options))
 
     def batch(
         self, prompts: Mapping[str, Prompt], *, output: Any = None, **options: Unpack[Options]
-    ) -> Batch:
+    ) -> "Batch":  # noqa: UP037 - lazy TYPE_CHECKING import
         """`Model.batch`, blocking."""
         return call(self.model.batch(prompts, output=output, **options))
 
@@ -301,12 +347,12 @@ class SyncModel:
         return f"SyncModel({self.model.provider.name}:{self.model.name})"
 
 
-class SyncStream:
+class SyncStream[T = Any]:
     """A `Stream` read with blocking calls; `reply` after the block, as async."""
 
     __slots__ = ("_events", "stream")
 
-    def __init__(self, stream: Stream) -> None:
+    def __init__(self, stream: Stream[T]) -> None:
         self.stream = stream
         self._events: Any = None
 
@@ -338,14 +384,14 @@ class SyncStream:
             if type(event) is TextDelta:
                 yield event.text
 
-    def final(self) -> Reply:
+    def final(self) -> Reply[T]:
         """Read what is left and return the whole reply."""
         for _ in self:
             pass
         return self.reply
 
     @property
-    def reply(self) -> Reply:
+    def reply(self) -> Reply[T]:
         return self.stream.reply
 
     @property

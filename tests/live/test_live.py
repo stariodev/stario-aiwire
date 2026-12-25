@@ -12,8 +12,6 @@ defaults below are cheap models from the vendors' price pages of
 10 December 2026.
 """
 
-from __future__ import annotations
-
 import os
 from dataclasses import dataclass
 from typing import Any, Literal

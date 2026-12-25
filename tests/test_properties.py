@@ -6,8 +6,6 @@ algebraic invariants (round-trips, schema laws, chunk-boundary independence,
 budget monotonicity) and shrinks any counterexample automatically.
 """
 
-from __future__ import annotations
-
 import asyncio
 import datetime
 import enum

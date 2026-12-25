@@ -6,8 +6,6 @@ serve all of them: Anthropic Messages, OpenAI Responses, Gemini
 generateContent, and OpenAI Chat Completions for everyone who copies it.
 """
 
-from __future__ import annotations
-
 import os
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, Literal, NotRequired, TypedDict, Unpack

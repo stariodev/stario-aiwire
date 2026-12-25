@@ -1,8 +1,6 @@
 """The Gemini adapter: request shapes, parts with their raw, thought signatures,
 function calls with and without ids, streaming chunks, and every endpoint."""
 
-from __future__ import annotations
-
 import base64
 import copy
 from array import array

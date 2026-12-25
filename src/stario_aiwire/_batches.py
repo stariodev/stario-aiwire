@@ -29,8 +29,6 @@ headers go on the create call, and items with different headers raise
 `ValueError`. `extra` merges into the body of the create call.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
