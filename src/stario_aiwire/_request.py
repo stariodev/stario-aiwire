@@ -1,7 +1,5 @@
 """`Request`: a call as a plain value. Build it, read it, change it, send it."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass, field
 from typing import Any
 

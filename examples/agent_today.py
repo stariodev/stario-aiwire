@@ -11,8 +11,6 @@ The agent looks up an order and refunds it. A refund needs a person's yes.
 Everything the library does not do yet is marked GAP.
 """
 
-from __future__ import annotations
-
 import asyncio
 from dataclasses import dataclass
 

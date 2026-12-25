@@ -10,8 +10,6 @@ to another vendor with its words intact.
 A plain `str` is a text part wherever a part is taken.
 """
 
-from __future__ import annotations
-
 import base64 as _b64
 import os
 from dataclasses import dataclass, field

@@ -19,8 +19,6 @@ reports each child step live. A single `prices.Tally` tracks cost across parent
 and child models together.
 """
 
-from __future__ import annotations
-
 import asyncio
 import contextlib
 import inspect

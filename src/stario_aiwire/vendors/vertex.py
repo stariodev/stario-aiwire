@@ -21,8 +21,6 @@ Replies keep `vendor="anthropic"` or `vendor="gemini"` on their parts, so
 a conversation moves between Vertex and the vendor's own API unchanged.
 """
 
-from __future__ import annotations
-
 from array import array
 from collections.abc import Sequence
 from typing import Any

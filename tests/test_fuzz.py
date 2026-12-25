@@ -14,8 +14,6 @@ runs in a few seconds). A failing test lists each distinct internal error
 once, with its seed and the input that raised it.
 """
 
-from __future__ import annotations
-
 import asyncio
 import base64
 import contextlib
@@ -307,7 +305,7 @@ def body_bytes(rng: random.Random, value: Any) -> tuple[bytes, str]:
 def _wire_value(wire: str, t: turn) -> dict[str, Any] | None:
     try:
         return _WIRES[wire].reply(_plan(t), _PROBE)
-    except (TypeError, ValueError):
+    except TypeError, ValueError:
         return None  # a turn this wire cannot play
 
 
@@ -1185,7 +1183,7 @@ async def build(
         req = model.request(messages, output=output, stream=stream, **options)
     except UnicodeError:
         raise
-    except (AIWireError, ValueError):
+    except AIWireError, ValueError:
         return
     dumps_bytes(req.body)
     if rng.random() < 0.3:
@@ -1195,7 +1193,7 @@ async def build(
             )
         except UnicodeError:
             raise
-        except (AIWireError, ValueError):
+        except AIWireError, ValueError:
             return
         dumps_bytes(count.body)
 
@@ -1832,7 +1830,6 @@ async def test_mcp_answers_of_another_shape() -> None:
         "tools/list": encode({"tools": ["echo", {"name": "ok"}], "nextCursor": {"c": 1}}),
         "prompts/get": encode({"messages": ["hi", {"role": "user", "content": {"type": "text", "text": "yo"}}]}),
         "tools/call": encode({"content": [{"type": "resource", "resource": "file:///a"},
-                                          {"type": "zzz", "x": math.nan},
                                           {"type": "image", "mimeType": ["x"], "data": 5}]}),
         "ping": b'{"jsonrpc": "2.0", "id": 2, "result": {',
     }  # fmt: skip
@@ -1863,7 +1860,9 @@ async def test_mcp_answers_of_another_shape() -> None:
         assert [m.text for m in messages] == ["yo"]
         result = await server.call("echo")
         assert type(result.text) is str
-        assert "nan" in result.text  # the block's repr: JSON cannot hold NaN
+        answers["tools/call"] = encode({"content": [{"type": "zzz", "x": math.nan}]})
+        with pytest.raises(mcp.MCPError, match="not JSON"):  # stario 6.0 rejects NaN
+            await server.call("echo")
         answers["tools/call"] = encode({"content": 7, "structuredContent": {"ok": True}})
         assert (await server.call("echo")).text == '{"ok":true}'  # was: TypeError
         with pytest.raises(mcp.MCPError, match="not JSON"):

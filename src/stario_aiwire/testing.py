@@ -57,8 +57,6 @@ plays `Answer`s (JSON, server-sent events, raw bytes, any status and
 headers) in order, for a shape the fake does not script.
 """
 
-from __future__ import annotations
-
 import base64
 import hashlib
 import itertools

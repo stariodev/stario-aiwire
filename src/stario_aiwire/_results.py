@@ -2,8 +2,6 @@
 HTTP `headers` and `status`: the typed fields are views over them, never a
 replacement."""
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:
@@ -60,7 +58,7 @@ class Usage:
 
 
 @dataclass(slots=True)
-class Reply:
+class Reply[T = Any]:
     """One model turn. Append `reply.message` to the conversation to go on.
 
     - `raw`: the vendor's whole JSON (for a stream, the reply it built).
@@ -77,7 +75,7 @@ class Reply:
     raw: Any = field(default=None, repr=False)
     headers: Headers = field(default=cast(Any, None), repr=False)  # set by every call
     status: int = 200
-    output: Any = None
+    output: T = field(default=cast(T, None))
 
     @property
     def text(self) -> str:
@@ -104,27 +102,27 @@ class Reply:
 
 
 @dataclass(slots=True)
-class Run:
+class Run[T = Any]:
     """A tool loop: every reply in order, the whole conversation, the usage summed.
 
     `run.text`, `run.output` and `run.stop` read the last reply.
     """
 
-    replies: list[Reply]
+    replies: list[Reply[Any]]
     messages: list[Message]
     usage: Usage
 
     @property
-    def reply(self) -> Reply:
-        return self.replies[-1]
+    def reply(self) -> Reply[T]:
+        return cast(Reply[T], self.replies[-1])
 
     @property
     def text(self) -> str:
         return self.replies[-1].text
 
     @property
-    def output(self) -> Any:
-        return self.replies[-1].output
+    def output(self) -> T:
+        return cast(T, self.replies[-1].output)
 
     @property
     def stop(self) -> Stop:

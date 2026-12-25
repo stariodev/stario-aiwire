@@ -55,7 +55,7 @@ async with ai.anthropic() as claude:  # reads ANTHROPIC_API_KEY
 
 ## What is checked
 
-- **Unit, property, and fuzz tests:** tested on Python 3.12, 3.13, 3.14, and 3.14t.
+- **Unit, property, and fuzz tests:** tested on Python 3.14, 3.14t, 3.15, and 3.15t.
   Hypothesis property tests (`tests/test_properties.py`) verify lossless store
   round-trips, schema laws, merge/header normalization, WAV framing, stateful
   budget monotonicity, and stream chunk-boundary independence. A seeded fuzz

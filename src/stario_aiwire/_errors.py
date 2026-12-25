@@ -4,8 +4,6 @@ Connection failures and deadlines come from Stario's client unchanged:
 `stario.http.client.ConnectError`, `ProtocolError`, and `TimeoutError`.
 """
 
-from __future__ import annotations
-
 from typing import TYPE_CHECKING, Any, cast
 
 if TYPE_CHECKING:

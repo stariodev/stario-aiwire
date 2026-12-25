@@ -23,8 +23,6 @@ them elsewhere. The stdlib does the rest: `hmac`, `hashlib`, and RS256 in
 pure Python.
 """
 
-from __future__ import annotations
-
 import asyncio
 import hashlib
 import hmac
@@ -155,7 +153,7 @@ async def _call(
     try:
         try:
             response = await client.request(method, url, headers=headers, data=data)
-        except (ConnectError, TimeoutError, OSError):
+        except ConnectError, TimeoutError, OSError:
             if probe:
                 return None
             raise

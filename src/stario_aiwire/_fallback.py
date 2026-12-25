@@ -19,13 +19,11 @@ model's. Conversation parts made by one vendor reach another as each
 adapter converts them (vendor blocks of another vendor are left out).
 """
 
-from __future__ import annotations
-
 import inspect
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from types import TracebackType
-from typing import Any, Unpack
+from typing import Any, Unpack, overload
 
 from stario.http.client import ConnectError
 
@@ -69,9 +67,19 @@ class Fallback:
     when: Callable[[BaseException], bool] = worth_another
     on_fallback: FallbackHook | None = None
 
+    @overload
+    async def generate[T](
+        self, prompt: Prompt, *, output: type[T], **options: Unpack[Options]
+    ) -> Reply[T]: ...
+
+    @overload
     async def generate(
         self, prompt: Prompt, *, output: Any = None, **options: Unpack[Options]
-    ) -> Reply:
+    ) -> Reply[Any]: ...
+
+    async def generate(
+        self, prompt: Prompt, *, output: Any = None, **options: Unpack[Options]
+    ) -> Reply[Any]:
         """`Model.generate` on the first model that answers."""
         _no_request(prompt)
         check_options(options)
@@ -101,14 +109,52 @@ class Fallback:
                 await self._fell(model, exc)
         raise AssertionError("unreachable")
 
+    @overload
+    def stream[T](
+        self, prompt: Prompt, *, output: type[T], **options: Unpack[Options]
+    ) -> FallbackStream[T]: ...
+
+    @overload
     def stream(
         self, prompt: Prompt, *, output: Any = None, **options: Unpack[Options]
-    ) -> FallbackStream:
+    ) -> FallbackStream[Any]: ...
+
+    def stream(
+        self, prompt: Prompt, *, output: Any = None, **options: Unpack[Options]
+    ) -> FallbackStream[Any]:
         """`Model.stream` on the first model whose stream opens:
         `async with model.stream(...) as s:` gives that model's `Stream`."""
         _no_request(prompt)
         check_options(options)
         return FallbackStream(self, prompt, output, dict(options))
+
+    @overload
+    async def run[T](
+        self,
+        prompt: Prompt,
+        *,
+        tools: Sequence[ToolLike] | None = None,
+        max_steps: int = 10,
+        output: type[T],
+        on_step: Callable[[Reply[Any]], Awaitable[None] | None] | None = None,
+        concurrency: int | None = None,
+        on_tool_error: ToolErrorHook | None = None,
+        **options: Unpack[CallOptions],
+    ) -> Run[T]: ...
+
+    @overload
+    async def run(
+        self,
+        prompt: Prompt,
+        *,
+        tools: Sequence[ToolLike] | None = None,
+        max_steps: int = 10,
+        output: Any = None,
+        on_step: Callable[[Reply[Any]], Awaitable[None] | None] | None = None,
+        concurrency: int | None = None,
+        on_tool_error: ToolErrorHook | None = None,
+        **options: Unpack[CallOptions],
+    ) -> Run[Any]: ...
 
     async def run(
         self,
@@ -117,11 +163,11 @@ class Fallback:
         tools: Sequence[ToolLike] | None = None,
         max_steps: int = 10,
         output: Any = None,
-        on_step: Callable[[Reply], Awaitable[None] | None] | None = None,
+        on_step: Callable[[Reply[Any]], Awaitable[None] | None] | None = None,
         concurrency: int | None = None,
         on_tool_error: ToolErrorHook | None = None,
         **options: Unpack[CallOptions],
-    ) -> Run:
+    ) -> Run[Any]:
         """`Model.run`, where each step falls back on its own.
 
         With `tools=None`, each model sends its own default `tools` (Claude its
@@ -171,7 +217,7 @@ class Fallback:
         return f"Fallback({', '.join(repr(m) for m in self.models)})"
 
 
-class FallbackStream:
+class FallbackStream[T = Any]:
     """Opens the first stream that opens; the block then holds that `Stream`."""
 
     __slots__ = ("_fallback", "_options", "_output", "_prompt", "_stream")
@@ -183,9 +229,9 @@ class FallbackStream:
         self._prompt = prompt
         self._output = output
         self._options = options
-        self._stream: Stream | None = None
+        self._stream: Stream[T] | None = None
 
-    async def __aenter__(self) -> Stream:
+    async def __aenter__(self) -> Stream[T]:
         fb = self._fallback
         last = fb.models[-1]
         for model in fb.models:

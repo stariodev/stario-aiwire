@@ -1,7 +1,5 @@
 """Batch jobs: Anthropic Message Batches, OpenAI files + batches, Gemini batchGenerateContent."""
 
-from __future__ import annotations
-
 from dataclasses import dataclass
 from typing import Any
 

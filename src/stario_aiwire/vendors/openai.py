@@ -25,8 +25,6 @@ The module-level helpers (`image_request`, `images`, `transcribe_request`,
 Completions adapter.
 """
 
-from __future__ import annotations
-
 import base64
 from array import array
 from collections.abc import Sequence

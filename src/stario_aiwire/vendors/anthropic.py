@@ -16,8 +16,6 @@ The reference adapter: the others follow its shape.
   (`vertex-2023-10-16`) still take it, and it is sent there.
 """
 
-from __future__ import annotations
-
 from collections.abc import Sequence
 from typing import Any
 from urllib.parse import quote

@@ -28,8 +28,6 @@
   `model.generate(user(Audio.file("talk.mp3"), "Transcribe this."))`.
 """
 
-from __future__ import annotations
-
 import itertools
 from array import array
 from collections.abc import Sequence

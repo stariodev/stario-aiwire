@@ -327,7 +327,7 @@ class FakePydantic:
         }
 
     @classmethod
-    def model_validate(cls, value: Any) -> "FakePydantic":
+    def model_validate(cls, value: Any) -> FakePydantic:
         if "name" not in value:
             raise ValueError("name: field required")
         return cls(**value)
